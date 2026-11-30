@@ -1076,7 +1076,7 @@ a later read or sync. Matching does not guess from titles.
 | `imdb_watchlist` | IMDb | Public watchlist (URL or `ur...` / `p....` profile ID) |
 | `tmdb_list` | TMDb | User list (URL + API key) |
 | `tmdb_popular` | TMDb | Popular items |
-| `plex_watchlist` | Plex | Plex watchlist (access token) |
+| `plex_watchlist` | Plex | Plex account watchlist (enabled Plex connection) |
 | `rss` | RSS | Custom RSS feed (URL) |
 | `sonarr` | — | Defined but not yet implemented |
 | `radarr` | — | Defined but not yet implemented |
@@ -2264,6 +2264,7 @@ separately by the media scanner
 4. Configure credentials:
    - Trakt: uses OAuth from Connect integration (must be set up first).
    - IMDb: public list URL (`https://www.imdb.com/list/ls.../`) or watchlist URL (`https://www.imdb.com/user/ur.../watchlist/`; `p....` profile URLs also work). Lists must be public; no login or API key is needed. Loom fetches all pages through IMDb's GraphQL endpoint rather than the retired RSS service. Previously saved `rss.imdb.com/list/ls...` URLs are handled automatically. Choose **IMDb List / Chart** for chart URLs such as `https://www.imdb.com/chart/moviemeter/` (Most Popular Movies). Also supported: `/chart/tvmeter/` (Most Popular TV), `/chart/top/` (Top 250 Movies), `/chart/toptv/` (Top 250 TV), and `/chart/bottom/` (Bottom 100 Movies). URL tracking parameters can be left in place. Chart entries refresh on each sync; existing imported items are retained when they leave the chart, as with other import lists.
+   - Plex: configure an enabled Plex connection in Settings → Connections with the account's Plex token, then select **Plex Watchlist**. The first enabled Plex connection is used. Create separate movie and series lists to select the appropriate library and quality profile for each. Existing Plex RSS list URLs continue to work. Sync imports items from Plex into Loom; removing an item from Plex does not remove it from Loom.
    - TMDb: API key auto-filled from config.
 5. Set target library and quality profile.
 6. Enable/disable auto-search on add.

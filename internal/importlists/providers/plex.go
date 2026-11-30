@@ -1,19 +1,145 @@
 package providers
 
-import "context"
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
 
-// PlexProvider fetches a Plex watchlist via RSS feed URL.
-// Plex exposes watchlists as RSS feeds; this wraps the generic RSS provider.
+const plexDiscoverURL = "https://discover.provider.plex.tv"
+const plexPageSize = 100
+
+var plexMetadataKey = regexp.MustCompile(`^/library/metadata/[a-zA-Z0-9_-]+(?:/children)?$`)
+
 type PlexProvider struct {
-	rss *RSSProvider
+	client    *http.Client
+	mediaType string
 }
 
-// NewPlexWatchlist returns a Plex watchlist provider.
-func NewPlexWatchlist() *PlexProvider {
-	return &PlexProvider{rss: NewRSS()}
+func NewPlexWatchlist(mediaType string) *PlexProvider {
+	return &PlexProvider{
+		client: &http.Client{
+			Timeout: 30 * time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		},
+		mediaType: mediaType,
+	}
+}
+
+type plexMetadata struct {
+	Key   string `json:"key"`
+	Title string `json:"title"`
+	Type  string `json:"type"`
+	Year  int    `json:"year"`
+	Guid  []struct {
+		ID string `json:"id"`
+	} `json:"Guid"`
+}
+
+type plexContainer struct {
+	TotalSize *int           `json:"totalSize"`
+	Metadata  []plexMetadata `json:"Metadata"`
 }
 
 func (p *PlexProvider) Fetch(ctx context.Context, cfg ProviderConfig) ([]Item, error) {
-	// Plex watchlist RSS feeds use the same format as standard RSS.
-	return p.rss.Fetch(ctx, cfg)
+	// Preserve existing Plex lists configured with an RSS URL.
+	if cfg.URL != "" {
+		return NewRSS().Fetch(ctx, cfg)
+	}
+	if cfg.AccessToken == "" {
+		return nil, fmt.Errorf("plex: connect an enabled Plex account in Settings > Connections")
+	}
+	if p.mediaType != "movie" && p.mediaType != "series" {
+		return nil, fmt.Errorf("plex: media type must be movie or series")
+	}
+
+	var items []Item
+	for start := 0; ; {
+		query := url.Values{
+			"X-Plex-Container-Start": {strconv.Itoa(start)},
+			"X-Plex-Container-Size":  {strconv.Itoa(plexPageSize)},
+		}
+		page, err := p.get(ctx, "/library/sections/watchlist/all?"+query.Encode(), cfg.AccessToken)
+		if err != nil {
+			return nil, err
+		}
+		if page.TotalSize == nil || *page.TotalSize < 0 || start+len(page.Metadata) > *page.TotalSize {
+			return nil, fmt.Errorf("plex: invalid watchlist pagination")
+		}
+		for _, entry := range page.Metadata {
+			kind := entry.Type
+			if kind == "show" {
+				kind = "series"
+			}
+			if kind != p.mediaType {
+				continue
+			}
+			if !plexMetadataKey.MatchString(entry.Key) || entry.Title == "" {
+				return nil, fmt.Errorf("plex: invalid watchlist item")
+			}
+			key := strings.TrimSuffix(entry.Key, "/children")
+			detail, err := p.get(ctx, key, cfg.AccessToken)
+			if err != nil {
+				return nil, err
+			}
+			if len(detail.Metadata) != 1 {
+				return nil, fmt.Errorf("plex: invalid metadata response")
+			}
+			item := Item{ExternalID: key, Title: entry.Title, Year: entry.Year, MediaType: kind}
+			if item.Year == 0 {
+				item.Year = detail.Metadata[0].Year
+			}
+			for _, guid := range detail.Metadata[0].Guid {
+				switch {
+				case strings.HasPrefix(guid.ID, "imdb://"):
+					item.IMDbID = strings.TrimPrefix(guid.ID, "imdb://")
+				case strings.HasPrefix(guid.ID, "tmdb://"):
+					item.TMDbID = strings.TrimPrefix(guid.ID, "tmdb://")
+				case strings.HasPrefix(guid.ID, "tvdb://"):
+					item.TVDbID = strings.TrimPrefix(guid.ID, "tvdb://")
+				}
+			}
+			items = append(items, item)
+		}
+		start += len(page.Metadata)
+		if start >= *page.TotalSize {
+			return items, nil
+		}
+		if len(page.Metadata) == 0 {
+			return nil, fmt.Errorf("plex: incomplete watchlist page")
+		}
+	}
+}
+
+func (p *PlexProvider) get(ctx context.Context, path, token string) (*plexContainer, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, plexDiscoverURL+path, nil)
+	if err != nil {
+		return nil, fmt.Errorf("plex: build request: %w", err)
+	}
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("X-Plex-Token", token)
+	resp, err := p.client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("plex: request failed")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("plex: unexpected status %d", resp.StatusCode)
+	}
+	var result struct {
+		MediaContainer *plexContainer `json:"MediaContainer"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 10<<20)).Decode(&result); err != nil || result.MediaContainer == nil {
+		return nil, fmt.Errorf("plex: invalid response")
+	}
+	return result.MediaContainer, nil
 }
