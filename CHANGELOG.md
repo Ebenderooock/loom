@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Add optional DoesTheDogDie content warnings to movie and series details,
+  with administrator-managed API key settings.
+
 ## [0.4.7]
 
 This prerelease includes the changes prepared since 0.4.5. Back up your data

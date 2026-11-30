@@ -113,6 +113,7 @@ import { useAPIKeys, useCreateAPIKey } from "@/lib/api-keys-api";
 import { DownloadForm } from "@/components/downloads/download-form";
 import { AppearanceSettings } from "@/components/appearance-settings";
 import { UpdateSettings } from "@/components/update-settings";
+import { ContentWarningSettings } from "@/components/settings/content-warning-settings";
 
 // ─── Types ──────────────────────────────────────────────────────────────
 
@@ -2007,6 +2008,8 @@ export function ConnectPanel() {
           )}
         </CardContent>
       </Card>
+
+      <ContentWarningSettings />
 
       {/* Add / Edit Dialog */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>

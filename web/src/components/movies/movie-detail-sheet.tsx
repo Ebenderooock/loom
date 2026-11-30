@@ -60,6 +60,7 @@ import { StatusBadge } from "./status-badge";
 import { ReleaseSearchDialog } from "@/components/search/release-search-dialog";
 import { autoSearch } from "@/lib/autosearch-api";
 import { AltTitlesSection } from "@/components/alt-titles";
+import { ContentWarnings } from "@/components/content-warnings";
 import { PersonDiscoverDialog } from "@/components/person-discover-dialog";
 import {
   TitlePersonCard as PersonCard,
@@ -755,6 +756,12 @@ export function MovieDetailSheet({
             <CollapsibleSection title="Overview" icon={Info} defaultOpen>
               <TitleSynopsis key={movie.id} overview={movie.overview} />
             </CollapsibleSection>
+
+            <ContentWarnings
+              key={movie.id}
+              mediaId={movie.id}
+              mediaType="movie"
+            />
 
             {/* ── Alt Titles ── */}
             <AltTitlesSection mediaId={movie.id} mediaType="movie" />
