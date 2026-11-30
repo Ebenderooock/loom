@@ -54,16 +54,16 @@ func newWarningClient(key string) *warningClient {
 }
 
 func (c *warningClient) get(ctx context.Context, path string, out any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+path, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+path, nil) //nolint:gosec // Production origin is fixed; paths contain only encoded IDs.
 	if err != nil {
 		return err
 	}
 	req.Header.Set("X-API-KEY", c.key)
-	resp, err := c.http.Do(req)
+	resp, err := c.http.Do(req) //nolint:gosec // Requests use the fixed provider origin and redirects are disabled.
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode == http.StatusTooManyRequests {
 		return errWarningRateLimited
 	}

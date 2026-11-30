@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Add optional DoesTheDogDie content warnings to movie and series details,
   with administrator-managed API key settings.
 
+### Fixed
+
+- Update the WebSocket dependency to address GO-2026-6278.
+
 ## [0.4.7]
 
 This prerelease includes the changes prepared since 0.4.5. Back up your data
