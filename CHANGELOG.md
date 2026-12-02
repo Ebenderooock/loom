@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Import Spotify playlist tracks into a music library using conservative
+  MusicBrainz matching and encrypted Spotify credentials.
+
 ## [0.4.7]
 
 This prerelease includes the changes prepared since 0.4.5. Back up your data

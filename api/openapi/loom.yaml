@@ -2194,6 +2194,242 @@ paths:
         "401": { description: Authentication required. }
         "404": { description: Track not found on this album. }
 
+  /api/v1/music/playlist-import/status:
+    get:
+      tags: [music]
+      operationId: getPlaylistImportStatus
+      summary: Read Spotify playlist-import connection status.
+      description: Administrator-only. Returns connection metadata only; no client secret or OAuth tokens.
+      x-required-role: admin
+      security: [{ cookieAuth: [] }, { apiKey: [] }, { bearerAuth: [] }]
+      responses:
+        "200":
+          description: Safe Spotify connection status.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PlaylistImportStatus" }
+        "401": { description: Authentication required. }
+        "403": { description: Administrator role required. }
+
+  /api/v1/music/playlist-import/spotify/config:
+    put:
+      tags: [music]
+      operationId: configurePlaylistImportSpotify
+      summary: Store Spotify app credentials for playlist import.
+      description: The client secret is encrypted at rest and is never returned. Requires auth.session_secret with at least 32 bytes.
+      x-required-role: admin
+      security: [{ cookieAuth: [] }, { apiKey: [] }, { bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [clientId, clientSecret, redirectUri]
+              properties:
+                clientId: { type: string }
+                clientSecret: { type: string, writeOnly: true }
+                redirectUri: { type: string, format: uri }
+      responses:
+        "200":
+          description: Safe connection status; credentials are omitted.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PlaylistImportStatus" }
+        "400": { description: Invalid app credentials or Spotify redirect URI. }
+        "401": { description: Authentication required. }
+        "403": { description: Administrator role required. }
+        "503": { description: Secure credential encryption is not configured. }
+
+  /api/v1/music/playlist-import/spotify/authorize:
+    post:
+      tags: [music]
+      operationId: beginPlaylistImportSpotifyAuthorization
+      summary: Begin Spotify authorization.
+      description: Returns a Spotify authorization URL with a one-time state value.
+      x-required-role: admin
+      security: [{ cookieAuth: [] }, { apiKey: [] }, { bearerAuth: [] }]
+      responses:
+        "200":
+          description: Authorization URL. It contains no client secret or OAuth token.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [authorizeUrl]
+                properties:
+                  authorizeUrl: { type: string, format: uri }
+        "400": { description: Spotify app credentials are not configured. }
+        "401": { description: Authentication required. }
+        "403": { description: Administrator role required. }
+
+  /api/v1/music/playlist-import/spotify/callback:
+    post:
+      tags: [music]
+      operationId: completePlaylistImportSpotifyAuthorization
+      summary: Complete Spotify authorization.
+      description: Consumes the one-time authorization state and exchanges the code server-side. The response contains only connection status.
+      x-required-role: admin
+      security: [{ cookieAuth: [] }, { apiKey: [] }, { bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [state]
+              properties:
+                code: { type: string, writeOnly: true }
+                state: { type: string, writeOnly: true }
+                error: { type: string }
+      responses:
+        "200":
+          description: Safe Spotify connection status.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PlaylistImportStatus" }
+        "400": { description: Authorization state is invalid or Spotify consent was declined. }
+        "409": { description: Spotify requires reauthorization. }
+        "401": { description: Authentication required. }
+        "403": { description: Administrator role required. }
+
+  /api/v1/music/playlist-import/spotify/playlists:
+    get:
+      tags: [music]
+      operationId: listPlaylistImportSpotifyPlaylists
+      summary: List playlists available to the authorized Spotify user.
+      description: Playlist reading is limited by Spotify permissions and the application access mode. Development-mode apps can read only playlists owned by or collaborated on by the authorized user.
+      x-required-role: admin
+      security: [{ cookieAuth: [] }, { apiKey: [] }, { bearerAuth: [] }]
+      responses:
+        "200":
+          description: Safe playlist metadata, without provider URLs or credentials.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [id, name, trackCount]
+                  properties:
+                    id: { type: string }
+                    name: { type: string }
+                    owner: { type: string }
+                    trackCount: { type: integer }
+        "401": { description: Authentication required. }
+        "403": { description: Administrator role required. }
+        "409": { description: Spotify requires reauthorization. }
+        "422": { description: Spotify denied access or playlist is unavailable. }
+
+  /api/v1/music/playlist-import/import:
+    post:
+      tags: [music]
+      operationId: startSpotifyPlaylistImport
+      summary: Start a background import from one Spotify playlist.
+      description: Returns immediately with a job ID. One-time, read-only import; adds and monitors exact MusicBrainz matches in the selected Loom library.
+      x-required-role: admin
+      security: [{ cookieAuth: [] }, { apiKey: [] }, { bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [playlistId, destination]
+              properties:
+                playlistId: { type: string }
+                destination:
+                  type: object
+                  required: [libraryId, qualityProfileId]
+                  properties:
+                    libraryId: { type: string }
+                    qualityProfileId: { type: string }
+                    metadataProfileId: { type: string }
+      responses:
+        "202":
+          description: Playlist import job accepted.
+          headers:
+            Location: { schema: { type: string }, description: URL to poll for job progress and results. }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/PlaylistImportJob" }
+        "400": { description: Invalid playlist identifier or request. }
+        "429": { description: Another playlist import is already running. }
+        "401": { description: Authentication required. }
+        "403": { description: Administrator role required. }
+        "503": { description: Playlist importing is shutting down. }
+
+  /api/v1/music/playlist-import/imports/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [music]
+      operationId: getSpotifyPlaylistImport
+      summary: Read playlist import progress and a page of results.
+      x-required-role: admin
+      security: [{ cookieAuth: [] }, { apiKey: [] }, { bearerAuth: [] }]
+      parameters:
+        - name: offset
+          in: query
+          schema: { type: integer, minimum: 0, default: 0 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 100 }
+      responses:
+        "200":
+          description: Current job state and a bounded result page.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/PlaylistImportJob" }
+        "400": { description: Invalid result-page parameters. }
+        "401": { description: Authentication required. }
+        "403": { description: Administrator role required. }
+        "404": { description: Job not found or expired. }
+    delete:
+      tags: [music]
+      operationId: cancelSpotifyPlaylistImport
+      summary: Cancel a running playlist import.
+      description: Completed results are retained. Albums already added are not rolled back.
+      x-required-role: admin
+      security: [{ cookieAuth: [] }, { apiKey: [] }, { bearerAuth: [] }]
+      responses:
+        "200":
+          description: Current job state after the cancellation request.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/PlaylistImportJob" }
+        "401": { description: Authentication required. }
+        "403": { description: Administrator role required. }
+        "404": { description: Job not found or expired. }
+
+  /api/v1/music/playlist-import/spotify:
+    delete:
+      tags: [music]
+      operationId: disconnectPlaylistImportSpotify
+      summary: Delete Loom's saved Spotify credentials.
+      description: Removes local encrypted credentials only; does not change Spotify or Loom music-library items.
+      x-required-role: admin
+      security: [{ cookieAuth: [] }, { apiKey: [] }, { bearerAuth: [] }]
+      responses:
+        "204": { description: Local Spotify credentials deleted. }
+        "401": { description: Authentication required. }
+        "403": { description: Administrator role required. }
+
   /api/v1/music/audio-quality-definitions:
     get:
       tags: [music]
@@ -4865,6 +5101,49 @@ components:
       required: [release_id]
       properties:
         release_id: { type: string, minLength: 1 }
+    PlaylistImportStatus:
+      type: object
+      required: [configured, connected, needsReauthorization, encryptionAvailable]
+      properties:
+        configured: { type: boolean }
+        connected: { type: boolean }
+        needsReauthorization: { type: boolean }
+        encryptionAvailable: { type: boolean }
+        refreshTokenExpiresAt: { type: string, format: date-time }
+        message: { type: string }
+    PlaylistImportEntry:
+      type: object
+      properties:
+        title: { type: string }
+        artists: { type: array, items: { type: string } }
+        album: { type: string }
+        isrc: { type: string }
+        reason: { type: string }
+    PlaylistImportResult:
+      type: object
+      required: [entry, status]
+      properties:
+        entry: { $ref: "#/components/schemas/PlaylistImportEntry" }
+        status:
+          type: string
+          enum: [added, already_added, unmatched, ambiguous, skipped, error]
+        albumId: { type: string }
+        message: { type: string }
+    PlaylistImportJob:
+      type: object
+      required: [id, status, phase, total, processed, results, nextOffset, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string, enum: [queued, running, cancelling, completed, failed, cancelled] }
+        phase: { type: string }
+        total: { type: integer, minimum: 0, maximum: 500 }
+        processed: { type: integer, minimum: 0, maximum: 500 }
+        error: { type: string }
+        results: { type: array, items: { $ref: "#/components/schemas/PlaylistImportResult" } }
+        nextOffset: { type: integer, minimum: 0, maximum: 500 }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        completedAt: { type: string, format: date-time }
     AddMusicAlbumRequest:
       type: object
       additionalProperties: false

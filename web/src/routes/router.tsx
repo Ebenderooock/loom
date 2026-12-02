@@ -110,6 +110,28 @@ const musicRoute = createRoute({
   errorComponent: ErrorFallback,
 });
 
+const musicImportRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/music/import",
+  component: lazyRouteComponent(
+    () => import("@/pages/music-playlist-import"),
+    "MusicPlaylistImportPage",
+  ),
+  pendingComponent: PageLoader,
+  errorComponent: ErrorFallback,
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): {
+    code?: string;
+    state?: string;
+    error?: string;
+  } => ({
+    ...(typeof search.code === "string" ? { code: search.code } : {}),
+    ...(typeof search.state === "string" ? { state: search.state } : {}),
+    ...(typeof search.error === "string" ? { error: search.error } : {}),
+  }),
+});
+
 const musicArtistRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/music/$artistId",
@@ -462,6 +484,7 @@ const routeTree = rootRoute.addChildren([
   moviesRoute,
   seriesRoute,
   musicRoute,
+  musicImportRoute,
   musicArtistRoute,
   discoverRoute,
   collectionsRoute,

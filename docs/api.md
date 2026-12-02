@@ -386,6 +386,15 @@ in `api/openapi/loom.yaml`.
 | `GET` | `/api/v1/music/artwork-settings` | apiKey/bearer/cookie (admin) | `200 application/json` (`MusicArtworkSettings`) | Report whether fanart.tv and TheAudioDB keys are saved or come from the environment. Keys are never returned. |
 | `PUT` | `/api/v1/music/artwork-settings` | apiKey/bearer/cookie (admin) | `200 application/json` (`MusicArtworkSettings`) | Save and apply artwork keys. An empty key keeps the saved value unless its `clear_*` flag is true. |
 | `POST` | `/api/v1/music/artwork-settings/test` | apiKey/bearer/cookie (admin) | `200 application/json` (`MusicArtworkTestResult`) | Check artwork keys with a known artist lookup; empty keys use the saved or environment keys. |
+| `GET` | `/api/v1/music/playlist-import/status` | apiKey/bearer/cookie (admin) | `200 application/json` | Read Spotify connection status without returning credentials. |
+| `PUT` | `/api/v1/music/playlist-import/spotify/config` | apiKey/bearer/cookie (admin) | `200 application/json` | Save encrypted Spotify application credentials and redirect URI. |
+| `POST` | `/api/v1/music/playlist-import/spotify/authorize` | apiKey/bearer/cookie (admin) | `200 application/json` | Start Spotify authorization. |
+| `POST` | `/api/v1/music/playlist-import/spotify/callback` | apiKey/bearer/cookie (admin) | `200 application/json` | Complete Spotify authorization. |
+| `GET` | `/api/v1/music/playlist-import/spotify/playlists` | apiKey/bearer/cookie (admin) | `200 application/json` | List accessible Spotify playlists. |
+| `DELETE` | `/api/v1/music/playlist-import/spotify` | apiKey/bearer/cookie (admin) | `204` | Disconnect Spotify and delete stored credentials. |
+| `POST` | `/api/v1/music/playlist-import/import` | apiKey/bearer/cookie (admin) | `202 application/json` | Start a one-time playlist import. |
+| `GET` | `/api/v1/music/playlist-import/imports/{id}` | apiKey/bearer/cookie (admin) | `200 application/json` | Read import progress and paginated results. |
+| `DELETE` | `/api/v1/music/playlist-import/imports/{id}` | apiKey/bearer/cookie (admin) | `200 application/json` | Cancel a running import. |
 | `POST` | `/api/v1/artists/{id}/refresh` | apiKey/bearer/cookie | `200 application/json` (`MusicArtist`) | Re-fetch one artist's MusicBrainz details, artwork and album catalogue. |
 | `GET` | `/api/v1/artists/{id}/files` | apiKey/bearer/cookie | `200 application/json` (`MusicArtistFile[]`) | List the artist's imported audio files with album and track titles. |
 | `GET` | `/api/v1/artists/{id}/history` | apiKey/bearer/cookie | `200 application/json` (`MusicArtistHistoryEntry[]`) | List grabs and imports for the artist's albums, newest first. Optional `limit` (1-500, default 100). |

@@ -88,29 +88,33 @@ import (
 
 // Server holds wired dependencies for the HTTP listener.
 type Server struct {
-	updateSvc         *updates.Service
-	cfg               *config.Config
-	appCfg            *appconfig.Config
-	logger            *slog.Logger
-	httpSrv           *http.Server
-	tel               *telemetry.Telemetry
-	db                storage.DB
-	bus               eventbus.Bus
-	authSvc           *auth.Service
-	indexerSvc        *indexers.Service
-	downloadSvc       *downloads.Service
-	blocklistStore    *downloads.BlocklistStore
-	moviesSvc         movies.Service
-	rssSvc            *rss.SourcesService
-	scannerSvc        *scanner.Scanner
-	seriesScannerSvc  *scanner.SeriesScanner
-	musicScannerSvc   *scanner.MusicScanner
-	musicSearch       *musicsearch.Engine
-	organizerSvc      *organizer.Organizer
-	seriesSvc         series.Service
-	musicSvc          music.Service
-	musicMetadataSrc  *music.MetadataSourceService
-	musicArtworkCfg   *music.ArtworkSettingsService
+	updateSvc              *updates.Service
+	cfg                    *config.Config
+	appCfg                 *appconfig.Config
+	logger                 *slog.Logger
+	httpSrv                *http.Server
+	tel                    *telemetry.Telemetry
+	db                     storage.DB
+	bus                    eventbus.Bus
+	authSvc                *auth.Service
+	indexerSvc             *indexers.Service
+	downloadSvc            *downloads.Service
+	blocklistStore         *downloads.BlocklistStore
+	moviesSvc              movies.Service
+	rssSvc                 *rss.SourcesService
+	scannerSvc             *scanner.Scanner
+	seriesScannerSvc       *scanner.SeriesScanner
+	musicScannerSvc        *scanner.MusicScanner
+	musicSearch            *musicsearch.Engine
+	organizerSvc           *organizer.Organizer
+	seriesSvc              series.Service
+	musicSvc               music.Service
+	musicMetadataSrc       *music.MetadataSourceService
+	musicArtworkCfg        *music.ArtworkSettingsService
+	playlistImport         http.Handler
+	playlistImportShutdown interface {
+		Shutdown(context.Context) error
+	}
 	notifSvc          notifications.Service
 	connectSvc        connect.Service
 	analyticsSvc      *analytics.Service
@@ -163,26 +167,30 @@ type Server struct {
 // Wiring defines all dependencies that can be mounted on Server.
 // Required fields are validated in New; optional fields can be nil.
 type Wiring struct {
-	AppConfig         *appconfig.Config
-	Logger            *slog.Logger
-	Telemetry         *telemetry.Telemetry
-	DB                storage.DB
-	Bus               eventbus.Bus
-	AuthService       *auth.Service
-	IndexerService    *indexers.Service
-	DownloadService   *downloads.Service
-	BlocklistStore    *downloads.BlocklistStore
-	MoviesService     movies.Service
-	RSSService        *rss.SourcesService
-	ScannerService    *scanner.Scanner
-	SeriesScanner     *scanner.SeriesScanner
-	MusicScanner      *scanner.MusicScanner
-	MusicSearch       *musicsearch.Engine
-	OrganizerService  *organizer.Organizer
-	SeriesService     series.Service
-	MusicService      music.Service
-	MusicMetadataSrc  *music.MetadataSourceService  // admin-only MusicBrainz endpoint settings
-	MusicArtworkCfg   *music.ArtworkSettingsService // admin-only fanart.tv / TheAudioDB keys
+	AppConfig              *appconfig.Config
+	Logger                 *slog.Logger
+	Telemetry              *telemetry.Telemetry
+	DB                     storage.DB
+	Bus                    eventbus.Bus
+	AuthService            *auth.Service
+	IndexerService         *indexers.Service
+	DownloadService        *downloads.Service
+	BlocklistStore         *downloads.BlocklistStore
+	MoviesService          movies.Service
+	RSSService             *rss.SourcesService
+	ScannerService         *scanner.Scanner
+	SeriesScanner          *scanner.SeriesScanner
+	MusicScanner           *scanner.MusicScanner
+	MusicSearch            *musicsearch.Engine
+	OrganizerService       *organizer.Organizer
+	SeriesService          series.Service
+	MusicService           music.Service
+	MusicMetadataSrc       *music.MetadataSourceService  // admin-only MusicBrainz endpoint settings
+	MusicArtworkCfg        *music.ArtworkSettingsService // admin-only fanart.tv / TheAudioDB keys
+	PlaylistImport         http.Handler                  // admin-only Spotify playlist import API
+	PlaylistImportShutdown interface {
+		Shutdown(context.Context) error
+	}
 	NotificationSvc   notifications.Service
 	ConnectService    connect.Service
 	AnalyticsService  *analytics.Service
@@ -291,74 +299,76 @@ func New(cfg *config.Config, wiring Wiring) (*Server, error) {
 		updateSvc.ConfigureAlerts(updates.NewAlerts(wiring.DB, wiring.Bus))
 	}
 	s := &Server{
-		updateSvc:         updateSvc,
-		cfg:               cfg,
-		appCfg:            wiring.AppConfig,
-		logger:            wiring.Logger,
-		tel:               wiring.Telemetry,
-		db:                wiring.DB,
-		bus:               wiring.Bus,
-		authSvc:           wiring.AuthService,
-		indexerSvc:        wiring.IndexerService,
-		downloadSvc:       wiring.DownloadService,
-		blocklistStore:    wiring.BlocklistStore,
-		moviesSvc:         wiring.MoviesService,
-		rssSvc:            wiring.RSSService,
-		scannerSvc:        wiring.ScannerService,
-		seriesScannerSvc:  wiring.SeriesScanner,
-		musicScannerSvc:   wiring.MusicScanner,
-		musicSearch:       wiring.MusicSearch,
-		organizerSvc:      wiring.OrganizerService,
-		seriesSvc:         wiring.SeriesService,
-		musicSvc:          wiring.MusicService,
-		musicMetadataSrc:  wiring.MusicMetadataSrc,
-		musicArtworkCfg:   wiring.MusicArtworkCfg,
-		notifSvc:          wiring.NotificationSvc,
-		connectSvc:        wiring.ConnectService,
-		analyticsSvc:      wiring.AnalyticsService,
-		pluginStore:       wiring.PluginStore,
-		pluginTester:      wiring.PluginTester,
-		reviewStore:       wiring.ReviewStore,
-		cleanupSvc:        wiring.CleanupService,
-		requestsSvc:       wiring.RequestsService,
-		botsRouter:        wiring.BotsRouter,
-		importPipeline:    wiring.ImportPipeline,
-		langStore:         wiring.LanguageStore,
-		customFormatStore: wiring.CustomFormatStore,
-		rollingSearch:     wiring.RollingSearcher,
-		aggSvc:            wiring.Aggregator,
-		altTitleStore:     wiring.AltTitleStore,
-		animeStore:        wiring.AnimeStore,
-		validator:         wiring.Validator,
-		indexerRuleStore:  wiring.IndexerRuleStore,
-		importListStore:   wiring.ImportListStore,
-		importListSync:    wiring.ImportListSync,
-		mediaInfoStore:    wiring.MediaInfoStore,
-		packsStore:        wiring.PacksStore,
-		episodeOrderStore: wiring.EpisodeOrderStore,
-		libStore:          wiring.LibraryStore,
-		libScanner:        wiring.LibraryScanner,
-		apiKeyStore:       wiring.APIKeyStore,
-		cmdQueue:          wiring.CommandQueue,
-		qpStore:           wiring.QualityProfile,
-		calendarHandler:   wiring.CalendarHandler,
-		compatRadarr:      wiring.CompatRadarr,
-		compatSonarr:      wiring.CompatSonarr,
-		compatProwlarr:    wiring.CompatProwlarr,
-		healthMonitor:     wiring.HealthMonitor,
-		auditLog:          wiring.AuditLog,
-		autoSearchEngine:  wiring.AutoSearchEngine,
-		searchDebugStore:  wiring.SearchDebugStore,
-		searchDebugHub:    wiring.SearchDebugHub,
-		featureFlags:      wiring.FeatureFlags,
-		systemLogsDeps:    wiring.SystemLogsDeps,
-		wfEngine:          wiring.WorkflowEngine,
-		orchestrator:      wiring.Orchestrator,
-		periodicScanner:   wiring.PeriodicScanner,
-		syncProfileStore:  wiring.SyncProfileStore,
-		discoverRouter:    wiring.DiscoverRouter,
-		collectionsRouter: wiring.CollectionsRouter,
-		httpMetrics:       wiring.HTTPMetrics,
+		updateSvc:              updateSvc,
+		cfg:                    cfg,
+		appCfg:                 wiring.AppConfig,
+		logger:                 wiring.Logger,
+		tel:                    wiring.Telemetry,
+		db:                     wiring.DB,
+		bus:                    wiring.Bus,
+		authSvc:                wiring.AuthService,
+		indexerSvc:             wiring.IndexerService,
+		downloadSvc:            wiring.DownloadService,
+		blocklistStore:         wiring.BlocklistStore,
+		moviesSvc:              wiring.MoviesService,
+		rssSvc:                 wiring.RSSService,
+		scannerSvc:             wiring.ScannerService,
+		seriesScannerSvc:       wiring.SeriesScanner,
+		musicScannerSvc:        wiring.MusicScanner,
+		musicSearch:            wiring.MusicSearch,
+		organizerSvc:           wiring.OrganizerService,
+		seriesSvc:              wiring.SeriesService,
+		musicSvc:               wiring.MusicService,
+		musicMetadataSrc:       wiring.MusicMetadataSrc,
+		musicArtworkCfg:        wiring.MusicArtworkCfg,
+		playlistImport:         wiring.PlaylistImport,
+		playlistImportShutdown: wiring.PlaylistImportShutdown,
+		notifSvc:               wiring.NotificationSvc,
+		connectSvc:             wiring.ConnectService,
+		analyticsSvc:           wiring.AnalyticsService,
+		pluginStore:            wiring.PluginStore,
+		pluginTester:           wiring.PluginTester,
+		reviewStore:            wiring.ReviewStore,
+		cleanupSvc:             wiring.CleanupService,
+		requestsSvc:            wiring.RequestsService,
+		botsRouter:             wiring.BotsRouter,
+		importPipeline:         wiring.ImportPipeline,
+		langStore:              wiring.LanguageStore,
+		customFormatStore:      wiring.CustomFormatStore,
+		rollingSearch:          wiring.RollingSearcher,
+		aggSvc:                 wiring.Aggregator,
+		altTitleStore:          wiring.AltTitleStore,
+		animeStore:             wiring.AnimeStore,
+		validator:              wiring.Validator,
+		indexerRuleStore:       wiring.IndexerRuleStore,
+		importListStore:        wiring.ImportListStore,
+		importListSync:         wiring.ImportListSync,
+		mediaInfoStore:         wiring.MediaInfoStore,
+		packsStore:             wiring.PacksStore,
+		episodeOrderStore:      wiring.EpisodeOrderStore,
+		libStore:               wiring.LibraryStore,
+		libScanner:             wiring.LibraryScanner,
+		apiKeyStore:            wiring.APIKeyStore,
+		cmdQueue:               wiring.CommandQueue,
+		qpStore:                wiring.QualityProfile,
+		calendarHandler:        wiring.CalendarHandler,
+		compatRadarr:           wiring.CompatRadarr,
+		compatSonarr:           wiring.CompatSonarr,
+		compatProwlarr:         wiring.CompatProwlarr,
+		healthMonitor:          wiring.HealthMonitor,
+		auditLog:               wiring.AuditLog,
+		autoSearchEngine:       wiring.AutoSearchEngine,
+		searchDebugStore:       wiring.SearchDebugStore,
+		searchDebugHub:         wiring.SearchDebugHub,
+		featureFlags:           wiring.FeatureFlags,
+		systemLogsDeps:         wiring.SystemLogsDeps,
+		wfEngine:               wiring.WorkflowEngine,
+		orchestrator:           wiring.Orchestrator,
+		periodicScanner:        wiring.PeriodicScanner,
+		syncProfileStore:       wiring.SyncProfileStore,
+		discoverRouter:         wiring.DiscoverRouter,
+		collectionsRouter:      wiring.CollectionsRouter,
+		httpMetrics:            wiring.HTTPMetrics,
 	}
 
 	telemetry.InitAppMetrics(wiring.Telemetry.Registry())
@@ -984,6 +994,9 @@ func (s *Server) newMux() http.Handler {
 			if s.musicArtworkCfg != nil {
 				profileRouter.With(adminMW).Mount("/artwork-settings", music.ArtworkSettingsRouter(s.musicArtworkCfg))
 			}
+			if s.playlistImport != nil {
+				profileRouter.With(adminMW).Mount("/playlist-import", s.playlistImport)
+			}
 			r.With(musicEnabled).Mount("/api/v1/music", profileRouter)
 		}
 
@@ -1428,7 +1441,11 @@ func (s *Server) Handler() http.Handler {
 // caller (serve.go) and shut down separately.
 func (s *Server) Shutdown(ctx context.Context) error {
 	s.ready.Store(false)
-	return s.httpSrv.Shutdown(ctx)
+	httpErr := s.httpSrv.Shutdown(ctx)
+	if s.playlistImportShutdown != nil {
+		return errors.Join(httpErr, s.playlistImportShutdown.Shutdown(ctx))
+	}
+	return httpErr
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
