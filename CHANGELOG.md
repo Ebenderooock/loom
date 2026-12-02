@@ -12,6 +12,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Compare indexer search yield, matching, download completion, and import
   outcomes over 7, 30, or 90 days. Application and unverified import failures
   remain neutral rather than counting against indexers.
+- Add optional DoesTheDogDie content warnings to movie and series details,
+  with administrator-managed API key settings.
+
+### Fixed
+
+- Update the WebSocket dependency to address GO-2026-6278.
 
 ## [0.4.7]
 

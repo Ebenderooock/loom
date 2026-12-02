@@ -56,6 +56,7 @@ import { SeriesStatusBadge } from "./series-status-badge";
 import { ReleaseSearchDialog } from "@/components/search/release-search-dialog";
 import { autoSearch } from "@/lib/autosearch-api";
 import { AltTitlesSection } from "@/components/alt-titles";
+import { ContentWarnings } from "@/components/content-warnings";
 import { PersonDiscoverDialog } from "@/components/person-discover-dialog";
 import {
   TitlePersonCard as PersonCard,
@@ -1283,6 +1284,12 @@ export function SeriesDetailSheet({
               )}
               <TitleSynopsis key={series.id} overview={series.overview} />
             </CollapsibleSection>
+
+            <ContentWarnings
+              key={series.id}
+              mediaId={series.id}
+              mediaType="series"
+            />
 
             {/* Alt Titles */}
             <AltTitlesSection mediaId={series.id} mediaType="series" />

@@ -24,6 +24,16 @@ next restart.
 
 ## Environment variable mapping
 
+### Content warnings
+
+Administrators can configure a DoesTheDogDie.com API key in
+**Settings > Integrations > Connect**. The saved key is stored in the database
+and takes precedence over the optional `LOOM_DOESTHEDOGDIE_API_KEY` environment
+variable. Clearing the saved key restores the environment fallback; changes
+apply without restarting. Environment changes require a restart. Protect the
+database and backups, and review the provider's [API terms](https://www.doesthedogdie.com/api/terms)
+before use. See [API documentation](api.md#content-warnings).
+
 ### Update preferences
 
 Administrators manage **Settings > General > Updates** through
