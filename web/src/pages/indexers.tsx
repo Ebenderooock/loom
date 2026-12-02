@@ -32,6 +32,8 @@ import {
 } from "@/components/ui/table";
 import { EmptyState } from "@/components/ui/empty-state";
 import { HealthBadge } from "@/components/indexers/health-badge";
+import { IndexerStatistics } from "@/components/indexers/statistics";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   IndexerForm,
   type IndexerFormValues,
@@ -148,127 +150,143 @@ export function IndexersPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-end justify-between gap-4">
-        <Button onClick={() => setDialog({ kind: "create" })} className="gap-2">
-          <Plus className="h-4 w-4" />
-          Add indexer
-        </Button>
-      </div>
+      <Tabs defaultValue="configuration">
+        <TabsList aria-label="Indexer views">
+          <TabsTrigger value="configuration">Configuration</TabsTrigger>
+          <TabsTrigger value="statistics">Statistics</TabsTrigger>
+        </TabsList>
+        <TabsContent value="statistics">
+          <IndexerStatistics />
+        </TabsContent>
+        <TabsContent value="configuration" className="space-y-6">
+          <div className="flex items-end justify-between gap-4">
+            <Button
+              onClick={() => setDialog({ kind: "create" })}
+              className="gap-2"
+            >
+              <Plus className="h-4 w-4" />
+              Add indexer
+            </Button>
+          </div>
 
-      {indexersQ.isError ? (
-        <div
-          role="alert"
-          className="rounded-md border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-700 dark:text-red-300"
-        >
-          {errMessage(indexersQ.error, "Could not load indexers")}
-        </div>
-      ) : null}
+          {indexersQ.isError ? (
+            <div
+              role="alert"
+              className="rounded-md border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-700 dark:text-red-300"
+            >
+              {errMessage(indexersQ.error, "Could not load indexers")}
+            </div>
+          ) : null}
 
-      <div className="overflow-x-auto rounded-md border border-border">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Name</TableHead>
-              <TableHead>Kind</TableHead>
-              <TableHead>Enabled</TableHead>
-              <TableHead>Health</TableHead>
-              <TableHead>Proxy</TableHead>
-              <TableHead className="text-right">Actions</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {indexersQ.isLoading ? (
-              <>
-                {Array.from({ length: 3 }).map((_, i) => (
-                  <TableRow key={i}>
-                    {Array.from({ length: 6 }).map((__, j) => (
-                      <TableCell key={j}>
-                        <Skeleton className="h-4 w-24" />
-                      </TableCell>
+          <div className="overflow-x-auto rounded-md border border-border">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Name</TableHead>
+                  <TableHead>Kind</TableHead>
+                  <TableHead>Enabled</TableHead>
+                  <TableHead>Health</TableHead>
+                  <TableHead>Proxy</TableHead>
+                  <TableHead className="text-right">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {indexersQ.isLoading ? (
+                  <>
+                    {Array.from({ length: 3 }).map((_, i) => (
+                      <TableRow key={i}>
+                        {Array.from({ length: 6 }).map((__, j) => (
+                          <TableCell key={j}>
+                            <Skeleton className="h-4 w-24" />
+                          </TableCell>
+                        ))}
+                      </TableRow>
                     ))}
+                  </>
+                ) : null}
+                {!indexersQ.isLoading && (indexersQ.data?.length ?? 0) === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={6}>
+                      <EmptyState
+                        title="No indexers configured"
+                        description='Click "Add indexer" to set one up.'
+                      />
+                    </TableCell>
+                  </TableRow>
+                ) : null}
+                {(indexersQ.data ?? []).map((idx) => (
+                  <TableRow key={idx.id}>
+                    <TableCell>
+                      <div className="font-medium">{idx.name}</div>
+                      <div className="text-xs text-muted-foreground">
+                        {idx.id}
+                      </div>
+                    </TableCell>
+                    <TableCell className="text-muted-foreground">
+                      {idx.kind}
+                    </TableCell>
+                    <TableCell>{idx.enabled ? "Yes" : "No"}</TableCell>
+                    <TableCell>
+                      <HealthBadge health={idx.health} />
+                      {idx.health?.last_error ? (
+                        <div className="mt-1 max-w-[24ch] truncate text-xs text-muted-foreground">
+                          {idx.health.last_error}
+                        </div>
+                      ) : null}
+                    </TableCell>
+                    <TableCell className="text-muted-foreground">
+                      {idx.proxy_id
+                        ? (proxyById.get(idx.proxy_id) ?? idx.proxy_id)
+                        : "—"}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            aria-label={`Actions for ${idx.name}`}
+                          >
+                            <MoreHorizontal className="h-4 w-4" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          <DropdownMenuItem
+                            onSelect={() =>
+                              setDialog({ kind: "edit", indexer: idx })
+                            }
+                          >
+                            Edit
+                          </DropdownMenuItem>
+                          <DropdownMenuItem onSelect={() => handleTest(idx)}>
+                            Test
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            onSelect={() =>
+                              setDialog({ kind: "search", indexer: idx })
+                            }
+                          >
+                            Search…
+                          </DropdownMenuItem>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem
+                            onSelect={() =>
+                              setDialog({ kind: "delete", indexer: idx })
+                            }
+                            className="text-red-600 focus:text-red-600"
+                          >
+                            Delete
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </TableCell>
                   </TableRow>
                 ))}
-              </>
-            ) : null}
-            {!indexersQ.isLoading && (indexersQ.data?.length ?? 0) === 0 ? (
-              <TableRow>
-                <TableCell colSpan={6}>
-                  <EmptyState
-                    title="No indexers configured"
-                    description='Click "Add indexer" to set one up.'
-                  />
-                </TableCell>
-              </TableRow>
-            ) : null}
-            {(indexersQ.data ?? []).map((idx) => (
-              <TableRow key={idx.id}>
-                <TableCell>
-                  <div className="font-medium">{idx.name}</div>
-                  <div className="text-xs text-muted-foreground">{idx.id}</div>
-                </TableCell>
-                <TableCell className="text-muted-foreground">
-                  {idx.kind}
-                </TableCell>
-                <TableCell>{idx.enabled ? "Yes" : "No"}</TableCell>
-                <TableCell>
-                  <HealthBadge health={idx.health} />
-                  {idx.health?.last_error ? (
-                    <div className="mt-1 max-w-[24ch] truncate text-xs text-muted-foreground">
-                      {idx.health.last_error}
-                    </div>
-                  ) : null}
-                </TableCell>
-                <TableCell className="text-muted-foreground">
-                  {idx.proxy_id
-                    ? (proxyById.get(idx.proxy_id) ?? idx.proxy_id)
-                    : "—"}
-                </TableCell>
-                <TableCell className="text-right">
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        aria-label={`Actions for ${idx.name}`}
-                      >
-                        <MoreHorizontal className="h-4 w-4" />
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      <DropdownMenuItem
-                        onSelect={() =>
-                          setDialog({ kind: "edit", indexer: idx })
-                        }
-                      >
-                        Edit
-                      </DropdownMenuItem>
-                      <DropdownMenuItem onSelect={() => handleTest(idx)}>
-                        Test
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        onSelect={() =>
-                          setDialog({ kind: "search", indexer: idx })
-                        }
-                      >
-                        Search…
-                      </DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem
-                        onSelect={() =>
-                          setDialog({ kind: "delete", indexer: idx })
-                        }
-                        className="text-red-600 focus:text-red-600"
-                      >
-                        Delete
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </div>
+              </TableBody>
+            </Table>
+          </div>
+        </TabsContent>
+      </Tabs>
 
       {/* Create dialog (catalogue) */}
       <Dialog

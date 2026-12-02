@@ -818,6 +818,7 @@ func (p *ImportPipeline) settleJob(ctx context.Context, id string, waiting int) 
 	}
 	p.logger.Info("import job settled", "job_id", id, "status", status,
 		"imported", job.ImportedFiles, "failed", job.FailedFiles, "skipped", job.SkippedFiles, "waiting", waiting)
+	p.observeImportJob(ctx, job, status)
 	if p.wfEngine != nil && job.workflowID != "" {
 		switch status {
 		case JobImported:

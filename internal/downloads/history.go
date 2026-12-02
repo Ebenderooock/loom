@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"time"
 
+	"github.com/ebenderooock/loom/internal/indexerstats"
 	"github.com/google/uuid"
 )
 
@@ -34,7 +35,19 @@ type HistoryEntry struct {
 
 // HistoryStore persists download completion/failure events to SQLite.
 type HistoryStore struct {
-	db *sql.DB
+	db    *sql.DB
+	stats *indexerstats.Store
+}
+
+func (h *HistoryStore) SetStatistics(stats *indexerstats.Store) { h.stats = stats }
+
+func (h *HistoryStore) observeDownload(ctx context.Context, clientID, downloadID, state string) {
+	if h == nil || h.stats == nil {
+		return
+	}
+	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	h.stats.Warn(h.stats.Download(saveCtx, clientID, downloadID, state))
 }
 
 // NewHistoryStore creates a HistoryStore backed by the provided database.

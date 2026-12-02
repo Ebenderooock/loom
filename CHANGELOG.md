@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Compare indexer search yield, matching, download completion, and import
+  outcomes over 7, 30, or 90 days. Application and unverified import failures
+  remain neutral rather than counting against indexers.
+
 ## [0.4.7]
 
 This prerelease includes the changes prepared since 0.4.5. Back up your data

@@ -64,6 +64,7 @@ func wireDownloads(
 	wiring.BlocklistStore = blocklistStore
 	downloadSvc.SetBlocklist(blocklistStore)
 	downloadHistoryStore := downloads.NewHistoryStore(db.DB())
+	downloadHistoryStore.SetStatistics(indexerSvc.Statistics())
 	downloadSvc.SetHistoryStore(downloadHistoryStore)
 
 	// Workflow engine for tracking active downloads
@@ -153,6 +154,7 @@ func wireDownloads(
 		wiring.ReviewStore = reviewStore
 	}
 	importPipeline, err := imports.NewPipeline(imports.PipelineOptions{
+		Statistics:      indexerSvc.Statistics(),
 		DB:              db.DB(),
 		Bus:             wiring.Bus,
 		DownloadSvc:     downloadSvc,

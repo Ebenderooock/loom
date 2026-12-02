@@ -171,6 +171,11 @@ func (m *Monitor) Run(ctx context.Context) error {
 	}
 
 	// Process results: emit DownloadCompleted for any newly completed items.
+	for _, item := range status.Items {
+		if item.Status == StatusItemFailed {
+			m.historyStore.observeDownload(ctx, item.ClientID, item.ID, "failed")
+		}
+	}
 	m.emitCompletions(ctx, status.Items)
 
 	// Forward progress updates to orchestrator for in-progress, seeding,
@@ -218,6 +223,7 @@ func (m *Monitor) emitCompletions(ctx context.Context, items []Item) {
 	for _, item := range items {
 		key := item.ClientID + ":" + item.ID
 		if item.Status == StatusItemCompleted || item.Status == StatusItemSeeding {
+			m.historyStore.observeDownload(ctx, item.ClientID, item.ID, "completed")
 			// Workflow delivery is idempotent and must not be suppressed by
 			// download history: a prior command may have been dropped.
 			if m.orchNotifier != nil {
@@ -442,8 +448,11 @@ func (m *Monitor) handleStalled(ctx context.Context, item Item, reason string) {
 	if m.stallHandler == nil {
 		return
 	}
-	if abandoned := m.stallHandler.Handle(ctx, item, reason); abandoned && m.orchNotifier != nil {
-		m.orchNotifier.NotifyDownloadFailed(item.ClientID, item.ID, reason)
+	if abandoned := m.stallHandler.Handle(ctx, item, reason); abandoned {
+		m.historyStore.observeDownload(ctx, item.ClientID, item.ID, "abandoned")
+		if m.orchNotifier != nil {
+			m.orchNotifier.NotifyDownloadFailed(item.ClientID, item.ID, reason)
+		}
 	}
 }
 
