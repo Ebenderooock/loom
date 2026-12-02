@@ -11,6 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 - Import Spotify playlist tracks into a music library using conservative
   MusicBrainz matching and encrypted Spotify credentials.
+- Add optional DoesTheDogDie content warnings to movie and series details,
+  with administrator-managed API key settings.
+
+### Fixed
+
+- Update the WebSocket dependency to address GO-2026-6278.
 
 ## [0.4.7]
 

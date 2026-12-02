@@ -99,6 +99,101 @@ tags:
       manual merges. Reads resolve merged IDs; writes through stale merged IDs
       return 409 and require reloading the canonical collection.
 paths:
+  /api/v1/content-warnings/{mediaType}/{id}:
+    get:
+      tags: [titles]
+      operationId: getContentWarnings
+      summary: Retrieve community content warning votes for a library title
+      description: |
+        On-demand lookup by exact TMDB or IMDb identity. Community reports may
+        be incomplete. Clients displaying data must visibly link the attribution
+        "Powered by DoesTheDogDie.com" to https://www.doesthedogdie.com.
+      security: [{ cookieAuth: [] }, { apiKey: [] }, { bearerAuth: [] }]
+      parameters:
+        - name: mediaType
+          in: path
+          required: true
+          schema: { type: string, enum: [movie, series] }
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Matched title and topic votes
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [item, topics]
+                properties:
+                  item:
+                    type: object
+                    required: [id, name]
+                    properties:
+                      id: { type: integer }
+                      name: { type: string }
+                  topics:
+                    type: array
+                    items:
+                      type: object
+                      required: [topic_id, topic_name, yes_sum, no_sum, num_comments]
+                      properties:
+                        topic_id: { type: integer }
+                        topic_name: { type: string }
+                        yes_sum: { type: integer }
+                        no_sum: { type: integer }
+                        num_comments: { type: integer }
+        "400": { description: Unsupported media type }
+        "401": { description: Authentication required }
+        "404": { description: Title or unambiguous provider match not found }
+        "429": { description: Provider rate limit reached }
+        "500": { description: Title or settings unavailable }
+        "502": { description: Provider request failed }
+        "503": { description: Provider key or title service not configured }
+  /api/v1/content-warning-settings:
+    get:
+      tags: [system]
+      operationId: getContentWarningSettings
+      summary: Read redacted provider key status (admin only)
+      security: [{ cookieAuth: [] }, { apiKey: [] }, { bearerAuth: [] }]
+      responses:
+        "200":
+          description: Saved and environment key status; credentials are never returned
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ContentWarningSettings" }
+        "401": { description: Authentication required }
+        "403": { description: Administrator required }
+        "500": { description: Settings unavailable }
+        "503": { description: Administrator authentication not configured }
+    put:
+      tags: [system]
+      operationId: putContentWarningSettings
+      summary: Replace or clear the provider API key (admin only)
+      description: Saved keys override the server environment key; clearing restores the fallback.
+      security: [{ cookieAuth: [] }, { apiKey: [] }, { bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                api_key: { type: string, maxLength: 256, writeOnly: true }
+                clear_api_key: { type: boolean }
+      responses:
+        "200":
+          description: Redacted key status
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ContentWarningSettings" }
+        "400": { description: Invalid key or request }
+        "401": { description: Authentication required }
+        "403": { description: Administrator required }
+        "500": { description: Settings could not be saved }
+        "503": { description: Administrator authentication not configured }
   /api/v1/notifications:
     get:
       tags: [notifications]
@@ -4825,6 +4920,12 @@ paths:
 
 components:
   schemas:
+    ContentWarningSettings:
+      type: object
+      required: [key_set, key_from_env]
+      properties:
+        key_set: { type: boolean, description: A key is saved in the database }
+        key_from_env: { type: boolean, description: The environment fallback is active }
     NotificationConnectionInput:
       type: object
       description: Connection settings and event subscriptions. On creation, omitted event subscriptions default to false.

@@ -87,6 +87,15 @@ preserves episode IDs and file links rather than rebuilding the episode catalog
 or invoking the file-ingestion hook. None of these quick actions enqueue
 downloads or retry imports from download folders.
 
+## Content warnings
+
+Movie and series details can show community-reported content warnings on
+request. An administrator can configure a DoesTheDogDie.com API key under
+**Settings > Integrations > Connect**. Review the provider's
+[API terms](https://www.doesthedogdie.com/api/terms), including authorization
+and usage restrictions, before enabling the integration. Warnings can contain
+spoilers and may be incomplete.
+
 ## Appearance
 
 Admins can customize **Settings > Appearance** with a Light, Dark, AMOLED,

@@ -119,6 +119,44 @@ async function confirmOneFile(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe("Media file manager detail entry points", () => {
+  it.each(["movie", "series"] as const)(
+    "loads content warnings on demand using the local %s ID",
+    async (type) => {
+      const base = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (input, init) => {
+        if (String(input).startsWith("/api/v1/content-warnings/")) {
+          return Response.json({
+            item: { id: 1, name: "Matched" },
+            topics: [],
+          });
+        }
+        return base(input, init);
+      });
+      renderDetail(
+        type === "movie" ? (
+          <MovieDetailSheet movie={movie} {...callbacks} />
+        ) : (
+          <SeriesDetailSheet series={series} {...callbacks} />
+        ),
+      );
+      expect(
+        fetchMock.mock.calls.some(([url]) =>
+          String(url).includes("content-warnings"),
+        ),
+      ).toBe(false);
+      await userEvent.click(
+        screen.getByRole("button", { name: "Content warnings" }),
+      );
+      expect(
+        await screen.findByText(/does not mean the title is free/),
+      ).toBeVisible();
+      expect(fetchMock).toHaveBeenCalledWith(
+        `/api/v1/content-warnings/${type}/${type === "movie" ? movie.id : series.id}`,
+        expect.objectContaining({ credentials: "include" }),
+      );
+    },
+  );
+
   it.each(["http", "network", "malformed"] as const)(
     "retains valid movie files and shows refresh errors after deletion (%s)",
     async (failure) => {

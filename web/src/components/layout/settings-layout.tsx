@@ -212,7 +212,8 @@ export const SETTINGS_GROUPS: SettingsNavGroup[] = [
         label: "Connect",
         Icon: Share2,
         kind: "panel",
-        description: "Media servers (Plex, Jellyfin, Emby) and Trakt.",
+        description:
+          "Media servers, Trakt, and DoesTheDogDie content warnings.",
       },
       {
         to: "/settings/sync-profiles",
