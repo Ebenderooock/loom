@@ -1,5 +1,32 @@
 # API
 
+## Content warnings
+
+`GET /api/v1/content-warnings/{movie|series}/{id}` retrieves community topic
+vote totals for a local library title on demand. A successful response contains
+`item` (`id`, `name`) and `topics` (`topic_id`, `topic_name`, `yes_sum`,
+`no_sum`, `num_comments`). The endpoint returns 503 when not configured, 404
+when the title or an unambiguous external-ID match is unavailable, and 502
+when the provider request fails. Provider rate limits return 429. It never
+returns the provider API key.
+
+An administrator can configure the key in **Settings > Integrations > Connect**.
+The key is stored in the Loom database and is never returned by the settings
+API. Protect database access and backups accordingly. Alternatively set
+`LOOM_DOESTHEDOGDIE_API_KEY` on the Loom server; a saved key takes precedence,
+and clearing it restores the environment fallback without a restart.
+Obtain your own key from your DoesTheDogDie.com profile and check
+the [API terms](https://www.doesthedogdie.com/api/terms), including whether
+your use of Loom is authorized, before enabling it. The free tier is
+non-commercial and has request limits. Loom sends the title's TMDB or IMDb
+identifier to the provider when warnings are requested; responses are not
+stored by Loom. Community reports may be incomplete or contradictory.
+Clients displaying this data must visibly link the exact attribution
+**Powered by DoesTheDogDie.com** to https://www.doesthedogdie.com.
+`GET` and `PUT /api/v1/content-warning-settings` require an authenticated
+administrator. The response exposes only `key_set` and `key_from_env`. PUT
+accepts `api_key` to replace the saved key or `clear_api_key: true` to remove it.
+
 ## Library storage readings
 
 Library responses include `disk_space.total_bytes`, `free_bytes`, `used_bytes`
