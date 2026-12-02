@@ -12,17 +12,20 @@ import (
 	"github.com/google/uuid"
 )
 
+// Retention bounds the age of statistics observations.
 const Retention = 90 * 24 * time.Hour
 
 // Stage is recorded only when the corresponding domain check actually ran.
 type Stage int
 
+// Evaluation stages distinguish omitted checks from passes and rejections.
 const (
 	NotEvaluated Stage = iota
 	Passed
 	Rejected
 )
 
+// Store persists bounded indexer observations and their collection coverage.
 type Store struct {
 	db     *sql.DB
 	logger *slog.Logger
@@ -30,6 +33,7 @@ type Store struct {
 	gap    atomic.Int64
 }
 
+// New initializes a collector and preserves the original tracking start.
 func New(ctx context.Context, db *sql.DB, logger *slog.Logger) (*Store, error) {
 	if logger == nil {
 		logger = slog.Default()
@@ -43,20 +47,21 @@ func New(ctx context.Context, db *sql.DB, logger *slog.Logger) (*Store, error) {
 }
 
 // Warn makes collection failures visible without repeating acquisition side effects.
-func (s *Store) Warn(err error) {
+func (s *Store) Warn(ctx context.Context, err error) {
 	if s == nil || err == nil {
 		return
 	}
 	s.logger.Error("indexer statistics collection incomplete", "error", err)
 	at := s.now().Unix()
 	s.gap.Store(at)
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
 	defer cancel()
 	if _, saveErr := s.db.ExecContext(ctx, `UPDATE indexer_stats_meta SET gap_at = $1 WHERE id = 1`, at); saveErr != nil {
 		s.logger.Error("persist indexer statistics collection gap", "error", saveErr)
 	}
 }
 
+// Search describes one logical per-provider search observation.
 type Search struct {
 	IndexerID, IndexerName, MediaType, Status string
 	At                                        time.Time
@@ -164,6 +169,7 @@ func (s *Store) FindAttempt(ctx context.Context, clientID, downloadID string) (s
 	return id, err
 }
 
+// Download updates an unambiguously attributed download's latest outcome.
 func (s *Store) Download(ctx context.Context, clientID, downloadID, state string) error {
 	switch state {
 	case "completed", "failed", "cancelled", "abandoned":
@@ -202,6 +208,7 @@ func (s *Store) Import(ctx context.Context, id string, outcome ImportOutcome, ne
 	return err
 }
 
+// Prune removes statistics older than Retention without deleting operational history.
 func (s *Store) Prune(ctx context.Context) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {

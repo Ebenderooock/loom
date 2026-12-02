@@ -5,6 +5,7 @@ package indexerstats
 // ImportOutcome describes an attempt, not an individual imported file.
 type ImportOutcome string
 
+// Import states describe the latest outcome of a download's import.
 const (
 	ImportPending ImportOutcome = "pending"
 	ImportReview  ImportOutcome = "review"
@@ -17,6 +18,7 @@ const (
 // provider discrepancies belong in the attributable reliability denominator.
 type Responsibility string
 
+// Responsibility values separate outcome from attribution.
 const (
 	ResponsibilityNone        Responsibility = "none"
 	ResponsibilityApplication Responsibility = "application"
@@ -25,8 +27,10 @@ const (
 	ResponsibilityIndexer     Responsibility = "indexer"
 )
 
+// Discrepancy identifies which advertised property differs from delivered content.
 type Discrepancy string
 
+// Supported discrepancy classes require independent verification.
 const (
 	DiscrepancyTitle   Discrepancy = "title"
 	DiscrepancyQuality Discrepancy = "quality"
@@ -37,6 +41,7 @@ const (
 // establish these facts on the server; request data must never supply them.
 type VerificationSource string
 
+// Verification sources identify independent content checks.
 const (
 	VerificationContentIdentity VerificationSource = "verified_content_identity"
 	VerificationContentQuality  VerificationSource = "verified_content_quality"

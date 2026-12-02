@@ -11,6 +11,7 @@ import (
 	"github.com/ebenderooock/loom/internal/indexerstats"
 )
 
+// Statistics returns the service's optional effectiveness collector.
 func (s *Service) Statistics() *indexerstats.Store { return s.statistics }
 
 // Fingerprints contain evaluation inputs only, so identical releases can carry
@@ -82,7 +83,7 @@ func (s *Service) observeSearch(ctx context.Context, q Query, id, name string, r
 		IndexerID: id, IndexerName: name, MediaType: queryMedia(q), Status: status,
 		Raw: raw, Usable: len(usable), ResponseMS: elapsed.Milliseconds(),
 	}, hashes)
-	s.statistics.Warn(err)
+	s.statistics.Warn(saveCtx, err)
 	if err != nil || results == nil {
 		return
 	}
@@ -97,11 +98,12 @@ func (s *Service) observeSearch(ctx context.Context, q Query, id, name string, r
 	}
 }
 
+// RecordEvaluation records actual evaluation stages against trusted result receipts.
 func (s *Service) RecordEvaluation(ctx context.Context, r Result, mediaType string, identity, quality indexerstats.Stage, reason string) {
 	if s.statistics == nil {
 		return
 	}
 	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	s.statistics.Warn(s.statistics.Evaluate(saveCtx, r.StatsTokens, resultFingerprint(r), mediaType, identity, quality, reason))
+	s.statistics.Warn(saveCtx, s.statistics.Evaluate(saveCtx, r.StatsTokens, resultFingerprint(r), mediaType, identity, quality, reason))
 }

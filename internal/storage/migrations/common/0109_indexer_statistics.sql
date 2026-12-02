@@ -1,4 +1,5 @@
 -- +goose Up
+-- This schema is shared by SQLite and PostgreSQL.
 CREATE TABLE indexer_stats_meta (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     started_at BIGINT NOT NULL,

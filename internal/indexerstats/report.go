@@ -7,6 +7,7 @@ import (
 	"time"
 )
 
+// Rate carries its sample counts and is null when no denominator exists.
 type Rate struct {
 	Value       *float64 `json:"value"`
 	Numerator   int64    `json:"numerator"`
@@ -22,6 +23,7 @@ func ratio(n, d int64) Rate {
 	return r
 }
 
+// SearchCounts summarizes logical search outcomes and usable result yield.
 type SearchCounts struct {
 	Successful int64 `json:"successful"`
 	Failed     int64 `json:"failed"`
@@ -35,12 +37,14 @@ type SearchCounts struct {
 	Yield      Rate  `json:"yield"`
 }
 
+// MatchingCounts reports actual identity and quality evaluations.
 type MatchingCounts struct {
 	Identity Rate             `json:"identity"`
 	Quality  Rate             `json:"quality"`
 	Reasons  map[string]int64 `json:"reasons"`
 }
 
+// AcquisitionCounts summarizes outcomes of attempts admitted in the period.
 type AcquisitionCounts struct {
 	Attempts         int64            `json:"attempts"`
 	Queued           int64            `json:"queued"`
@@ -53,6 +57,7 @@ type AcquisitionCounts struct {
 	Reliability      Rate             `json:"import_reliability"`
 }
 
+// Row contains one indexer's effectiveness statistics.
 type Row struct {
 	IndexerID   string            `json:"indexer_id"`
 	IndexerName string            `json:"indexer_name"`
@@ -63,6 +68,7 @@ type Row struct {
 	Acquisition AcquisitionCounts `json:"acquisition"`
 }
 
+// NewRow initializes an indexer row with empty outcome maps.
 func NewRow(id, name string) Row {
 	return Row{
 		IndexerID: id, IndexerName: name,
@@ -73,6 +79,7 @@ func NewRow(id, name string) Row {
 	}
 }
 
+// Report describes the reporting window, coverage, and per-indexer results.
 type Report struct {
 	From          time.Time  `json:"from"`
 	To            time.Time  `json:"to"`
@@ -210,12 +217,13 @@ func (s *Store) Report(ctx context.Context, days int, mediaType string) (*Report
 		}
 		v := &get(id).Acquisition
 		v.Attempts += count
-		if submission == "queued" {
+		switch submission {
+		case "queued":
 			v.Queued += count
 			v.Downloads[download] += count
-		} else if submission == "pending" {
+		case "pending":
 			v.Pending += count
-		} else {
+		default:
 			v.SubmissionErrors[submission] += count
 		}
 		if download == "completed" {

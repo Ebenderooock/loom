@@ -216,7 +216,7 @@ func TestReportingBoundariesAndGaps(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	s.Warn(errorsForTest{})
+	s.Warn(ctx, errorsForTest{})
 	report, err := s.Report(ctx, 7, "music")
 	if err != nil {
 		t.Fatal(err)
@@ -229,6 +229,20 @@ func TestReportingBoundariesAndGaps(t *testing.T) {
 type errorsForTest struct{}
 
 func (errorsForTest) Error() string { return "test collection outage" }
+
+func TestCollectionGapPersistsAfterCancellation(t *testing.T) {
+	s, db := testStore(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	s.Warn(ctx, errorsForTest{})
+	var gap int64
+	if err := db.QueryRow(`SELECT gap_at FROM indexer_stats_meta WHERE id=1`).Scan(&gap); err != nil {
+		t.Fatal(err)
+	}
+	if gap != s.now().Unix() {
+		t.Fatalf("persisted gap = %d, want %d", gap, s.now().Unix())
+	}
+}
 
 func TestPendingSubmissionIsNotAnError(t *testing.T) {
 	s, db := testStore(t)

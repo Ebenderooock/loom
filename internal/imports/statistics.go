@@ -19,7 +19,7 @@ func (p *ImportPipeline) observeImport(ctx context.Context, ev *downloads.Downlo
 	defer cancel()
 	id, err := p.statistics.FindAttempt(saveCtx, ev.ClientID, ev.DownloadID)
 	if err != nil {
-		p.statistics.Warn(err)
+		p.statistics.Warn(saveCtx, err)
 		return
 	}
 	outcome, responsibility := indexerstats.ImportSuccess, indexerstats.ResponsibilityNone
@@ -31,17 +31,18 @@ func (p *ImportPipeline) observeImport(ctx context.Context, ev *downloads.Downlo
 		if len(paths) > 0 {
 			outcome = indexerstats.ImportPartial
 		}
-		if errors.Is(importErr, errImportPendingReview) {
+		switch {
+		case errors.Is(importErr, errImportPendingReview):
 			outcome, responsibility = indexerstats.ImportReview, indexerstats.ResponsibilityPolicy
-		} else if errors.Is(importErr, ErrNoMatch) || errors.Is(importErr, ErrDestinationExists) || errors.Is(importErr, errImportSkipped) {
+		case errors.Is(importErr, ErrNoMatch), errors.Is(importErr, ErrDestinationExists), errors.Is(importErr, errImportSkipped):
 			responsibility = indexerstats.ResponsibilityPolicy
-		} else if errors.Is(importErr, os.ErrPermission) || errors.Is(importErr, os.ErrNotExist) {
+		case errors.Is(importErr, os.ErrPermission), errors.Is(importErr, os.ErrNotExist):
 			responsibility = indexerstats.ResponsibilityApplication
 		}
 	}
 	// Import/check failures do not establish that the provider misrepresented
 	// its release. Independent content verification is required for evidence.
-	p.statistics.Warn(p.statistics.Import(saveCtx, id, outcome, responsibility, indexerstats.Evidence{}))
+	p.statistics.Warn(saveCtx, p.statistics.Import(saveCtx, id, outcome, responsibility, indexerstats.Evidence{}))
 }
 
 func (p *ImportPipeline) observeImportJob(ctx context.Context, job *ImportJob, status JobStatus) {
@@ -55,12 +56,12 @@ func (p *ImportPipeline) observeImportJob(ctx context.Context, job *ImportJob, s
 		return
 	}
 	if err != nil {
-		p.statistics.Warn(err)
+		p.statistics.Warn(ctx, err)
 		return
 	}
 	id, err := p.statistics.FindAttempt(ctx, clientID, downloadID)
 	if err != nil {
-		p.statistics.Warn(err)
+		p.statistics.Warn(ctx, err)
 		return
 	}
 	outcome := indexerstats.ImportPending
@@ -75,5 +76,5 @@ func (p *ImportPipeline) observeImportJob(ctx context.Context, job *ImportJob, s
 			outcome = indexerstats.ImportPartial
 		}
 	}
-	p.statistics.Warn(p.statistics.Import(ctx, id, outcome, indexerstats.ResponsibilityUnknown, indexerstats.Evidence{}))
+	p.statistics.Warn(ctx, p.statistics.Import(ctx, id, outcome, indexerstats.ResponsibilityUnknown, indexerstats.Evidence{}))
 }
