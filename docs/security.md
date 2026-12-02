@@ -48,6 +48,12 @@ attacks, side-channel attacks against the JIT/GC.
   4-character non-secret prefix used for UI display. The cleartext key
   is shown to the user exactly once at creation time.
 - **OIDC client secret** — read from config; never logged.
+- **Spotify playlist-import credentials** — the client secret and OAuth tokens
+  are stored only as an AES-256-GCM encrypted payload. Its key is derived from
+  the externally configured `auth.session_secret` (minimum 32 bytes); a
+  database-generated session secret is not accepted. The API returns status
+  only and does not log authorization codes or token endpoint responses. See
+  [playlist import](playlist-import.md#credential-storage-and-lifecycle).
 - **Indexer / download-client credentials** — Phase 2/3; will be encrypted
   at rest with a key derived from `auth.session_secret`. Documented
   there once landed.

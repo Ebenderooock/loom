@@ -4,6 +4,8 @@ Loom's Music capability manages artists, albums, editions, tracks and audio
 files using MusicBrainz metadata. Enable the `music` feature flag to expose the
 Music API and UI.
 
+For one-time Spotify playlist imports, see [Playlist import](playlist-import.md).
+
 ## Artist catalogue
 
 The artist catalogue includes studio albums, EPs and singles with at least one

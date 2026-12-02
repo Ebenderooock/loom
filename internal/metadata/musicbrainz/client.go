@@ -158,6 +158,110 @@ func (c *Client) GetRecording(ctx context.Context, mbid string) (*RecordingMetad
 	return MapRecording(resp), nil
 }
 
+// GetISRCRecordings returns every recording and linked release group indexed
+// under an exact ISRC. MusicBrainz's ISRC lookup only returns recordings; the
+// associated releases must be browsed separately and paginated.
+func (c *Client) GetISRCRecordings(ctx context.Context, isrc string) (*ISRCResponse, error) {
+	isrc = strings.ToUpper(strings.TrimSpace(isrc))
+	if len(isrc) != 12 {
+		return nil, fmt.Errorf("musicbrainz: invalid ISRC")
+	}
+	for i, r := range isrc {
+		if i < 2 && (r < 'A' || r > 'Z') ||
+			i >= 2 && i < 5 && !((r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')) ||
+			i >= 5 && (r < '0' || r > '9') {
+			return nil, fmt.Errorf("musicbrainz: invalid ISRC")
+		}
+	}
+	params := url.Values{
+		"fmt": {"json"},
+		"inc": {"artist-credits"},
+	}
+	endpoint := fmt.Sprintf("%s/isrc/%s?%s", c.config.BaseURL, url.PathEscape(isrc), params.Encode())
+	resp := &ISRCResponse{}
+	if err := c.doRequest(ctx, endpoint, resp); err != nil {
+		return nil, err
+	}
+	for i := range resp.Recordings {
+		recording := &resp.Recordings[i]
+		if recording.ID == "" || recording.Title == "" || len(recording.Artists) == 0 {
+			return nil, fmt.Errorf("musicbrainz: incomplete recording data for ISRC %s", isrc)
+		}
+		for _, credit := range recording.Artists {
+			if credit.Artist.Name == "" && credit.Name == "" {
+				return nil, fmt.Errorf("musicbrainz: incomplete artist credits for ISRC %s", isrc)
+			}
+		}
+		releases, err := c.getISRCRecordingReleases(ctx, recording.ID)
+		if err != nil {
+			return nil, err
+		}
+		recording.Releases = releases
+	}
+	return resp, nil
+}
+
+const (
+	isrcReleaseBrowsePageSize = 100
+	isrcMaxLinkedReleases     = 10_000
+)
+
+// getISRCRecordingReleases browses every linked release. A recording lookup's
+// embedded release list is capped and omits release-group data, so it is not
+// safe for selecting an album. Any inconsistent, truncated, or incomplete
+// browse response fails the whole ISRC lookup instead of returning candidates
+// from only the visible subset.
+func (c *Client) getISRCRecordingReleases(ctx context.Context, recordingID string) ([]ISRCRelease, error) {
+	offset := 0
+	total := -1
+	seen := make(map[string]struct{})
+	releases := make([]ISRCRelease, 0)
+	for {
+		params := url.Values{
+			"fmt":       {"json"},
+			"inc":       {"artist-credits release-groups"},
+			"limit":     {strconv.Itoa(isrcReleaseBrowsePageSize)},
+			"offset":    {strconv.Itoa(offset)},
+			"recording": {recordingID},
+		}
+		endpoint := fmt.Sprintf("%s/release?%s", c.config.BaseURL, params.Encode())
+		var page ISRCReleaseBrowseResponse
+		if err := c.doRequest(ctx, endpoint, &page); err != nil {
+			return nil, err
+		}
+		if page.ReleaseCount == nil || page.ReleaseOffset == nil ||
+			*page.ReleaseOffset != offset || *page.ReleaseCount < 0 ||
+			*page.ReleaseCount > isrcMaxLinkedReleases ||
+			(total >= 0 && *page.ReleaseCount != total) {
+			return nil, fmt.Errorf("musicbrainz: inconsistent release pagination for recording %s", recordingID)
+		}
+		if total < 0 {
+			total = *page.ReleaseCount
+		}
+		if len(page.Releases) == 0 && offset < total {
+			return nil, fmt.Errorf("musicbrainz: incomplete release browse for recording %s", recordingID)
+		}
+		if offset+len(page.Releases) > total || len(page.Releases) > isrcReleaseBrowsePageSize {
+			return nil, fmt.Errorf("musicbrainz: invalid release page for recording %s", recordingID)
+		}
+		for _, release := range page.Releases {
+			if release.ID == "" || release.Title == "" ||
+				release.ReleaseGroup == nil || release.ReleaseGroup.ID == "" {
+				return nil, fmt.Errorf("musicbrainz: incomplete linked release data for recording %s", recordingID)
+			}
+			if _, duplicate := seen[release.ID]; duplicate {
+				return nil, fmt.Errorf("musicbrainz: duplicate linked release in browse for recording %s", recordingID)
+			}
+			seen[release.ID] = struct{}{}
+			releases = append(releases, release)
+		}
+		offset += len(page.Releases)
+		if offset == total {
+			return releases, nil
+		}
+	}
+}
+
 // SearchArtist searches for artists by query string.
 // Returns a list of matching artists with pagination support.
 func (c *Client) SearchArtist(ctx context.Context, query string, offset, limit int) ([]*ArtistMetadata, error) {

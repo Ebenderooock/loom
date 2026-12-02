@@ -316,6 +316,12 @@ export function MusicPage() {
               </Button>
             </>
           )}
+          <a
+            href="/music/import"
+            className="inline-flex h-9 items-center rounded-md border border-border px-3 text-sm font-medium transition-colors hover:bg-accent hover:text-accent-foreground"
+          >
+            Import playlist
+          </a>
           {activeView === "artists" ? (
             <Button onClick={() => setAddOpen(true)} size="sm">
               <Plus className="mr-1.5 h-4 w-4" />

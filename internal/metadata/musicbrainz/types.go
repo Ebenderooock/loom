@@ -63,13 +63,44 @@ type RecordingResponse struct {
 	Relations []RelationResponse `json:"relations,omitempty"`
 }
 
+// ISRCResponse is the MusicBrainz JSON ISRC lookup representation. Unlike
+// search, the lookup result is restricted to recordings associated with that
+// exact ISRC. Its JSON field names differ from the XML representation.
+type ISRCResponse struct {
+	ISRC       string          `json:"isrc"`
+	Recordings []ISRCRecording `json:"recordings"`
+}
+
+type ISRCRecording struct {
+	ID       string                 `json:"id"`
+	Title    string                 `json:"title"`
+	Artists  []ArtistCreditResponse `json:"artist-credit,omitempty"`
+	Releases []ISRCRelease          `json:"releases,omitempty"`
+}
+
+type ISRCRelease struct {
+	ID           string                 `json:"id"`
+	Title        string                 `json:"title"`
+	Artists      []ArtistCreditResponse `json:"artist-credit,omitempty"`
+	ReleaseGroup *ReleaseGroupResponse  `json:"release-group,omitempty"`
+}
+
+// ISRCReleaseBrowseResponse is the MusicBrainz /release?recording= browse
+// response, whose pagination fields are named release-count and release-offset.
+type ISRCReleaseBrowseResponse struct {
+	ReleaseCount  *int          `json:"release-count"`
+	ReleaseOffset *int          `json:"release-offset"`
+	Releases      []ISRCRelease `json:"releases"`
+}
+
 // SearchResponse wraps results from a MusicBrainz search endpoint.
 type SearchResponse struct {
-	Count        int                `json:"count"`
-	Offset       int                `json:"offset"`
-	Artists      []ArtistResponse   `json:"artists,omitempty"`
-	Releases     []ReleaseResponse  `json:"releases,omitempty"`
-	ReleaseGroup []ReleaseGroupFull `json:"release-groups,omitempty"`
+	Count        int                 `json:"count"`
+	Offset       int                 `json:"offset"`
+	Artists      []ArtistResponse    `json:"artists,omitempty"`
+	Releases     []ReleaseResponse   `json:"releases,omitempty"`
+	ReleaseGroup []ReleaseGroupFull  `json:"release-groups,omitempty"`
+	Recordings   []RecordingResponse `json:"recordings,omitempty"`
 }
 
 // ArtistCreditResponse represents one linked MusicBrainz artist in an

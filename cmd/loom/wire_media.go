@@ -27,6 +27,7 @@ import (
 	"github.com/ebenderooock/loom/internal/movies"
 	"github.com/ebenderooock/loom/internal/music"
 	"github.com/ebenderooock/loom/internal/notifications"
+	"github.com/ebenderooock/loom/internal/playlistimport"
 	"github.com/ebenderooock/loom/internal/qualityprofiles"
 	"github.com/ebenderooock/loom/internal/scanner"
 	"github.com/ebenderooock/loom/internal/scheduler"
@@ -102,6 +103,11 @@ func wireMedia(
 	musicRepo := music.NewRepository(db.DB(), string(db.Engine()))
 	musicSvc := music.NewService(musicRepo, mbProvider, logger)
 	wiring.MusicService = musicSvc
+	playlistImportSvc := playlistimport.NewSpotifyService(
+		db.DB(), string(db.Engine()), cfg.Auth.SessionSecret, mbProvider, musicSvc, libStore, nil,
+	)
+	wiring.PlaylistImport = playlistimport.Router(playlistImportSvc)
+	wiring.PlaylistImportShutdown = playlistImportSvc
 	// Artwork (fanart.tv / TheAudioDB) is skipped in dev-stub mode so the
 	// stack makes no outbound requests.
 	if stubs == nil {
