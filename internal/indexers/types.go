@@ -190,14 +190,16 @@ func SanitizeTerm(term string, hasSeasonEpisodeParams bool) string {
 // the "not applicable" signal — a torrent with zero seeders is still
 // distinguishable from a usenet release that has no seeder concept.
 type Result struct {
-	IndexerID string     `json:"indexer_id"`
-	Title     string     `json:"title"`
-	GUID      string     `json:"guid"`
-	Link      string     `json:"link"`
-	InfoURL   string     `json:"info_url,omitempty"`
-	PubDate   time.Time  `json:"pub_date,omitempty"`
-	Size      int64      `json:"size,omitempty"`
-	Category  []Category `json:"categories,omitempty"`
+	StatsTokens  []string   `json:"stats_tokens,omitempty"`
+	StatsSources []Result   `json:"-"`
+	IndexerID    string     `json:"indexer_id"`
+	Title        string     `json:"title"`
+	GUID         string     `json:"guid"`
+	Link         string     `json:"link"`
+	InfoURL      string     `json:"info_url,omitempty"`
+	PubDate      time.Time  `json:"pub_date,omitempty"`
+	Size         int64      `json:"size,omitempty"`
+	Category     []Category `json:"categories,omitempty"`
 
 	// Quality is a free-form release-quality / release-group string
 	// (e.g. "1080p", "WEB-DL"). Optional; some indexers don't carry

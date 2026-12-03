@@ -9,6 +9,7 @@ import (
 
 	"github.com/ebenderooock/loom/internal/customformats"
 	"github.com/ebenderooock/loom/internal/indexers"
+	"github.com/ebenderooock/loom/internal/indexerstats"
 	"github.com/ebenderooock/loom/internal/movies"
 	"github.com/ebenderooock/loom/internal/parser"
 	"github.com/ebenderooock/loom/internal/qualityprofiles"
@@ -77,6 +78,8 @@ type GrabbedRelease struct {
 // ScoredRelease is a search result after parsing, quality matching,
 // and scoring. Used internally for ranking and selection.
 type ScoredRelease struct {
+	IdentityState   indexerstats.Stage
+	QualityState    indexerstats.Stage
 	Explanation     *searchdebug.Explanation
 	Result          indexers.Result
 	Parsed          *parser.Release

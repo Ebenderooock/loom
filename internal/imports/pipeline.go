@@ -19,6 +19,7 @@ import (
 	"github.com/ebenderooock/loom/internal/alttitles"
 	"github.com/ebenderooock/loom/internal/customformats"
 	"github.com/ebenderooock/loom/internal/downloads"
+	"github.com/ebenderooock/loom/internal/indexerstats"
 	"github.com/ebenderooock/loom/internal/kernel/eventbus"
 	"github.com/ebenderooock/loom/internal/libraries"
 	"github.com/ebenderooock/loom/internal/mediafiles"
@@ -34,6 +35,7 @@ import (
 
 // PipelineOptions configures the ImportPipeline.
 type PipelineOptions struct {
+	Statistics      *indexerstats.Store
 	DB              *sql.DB
 	Bus             eventbus.Bus
 	DownloadSvc     *downloads.Service
@@ -61,6 +63,7 @@ type PipelineOptions struct {
 // ImportPipeline subscribes to download completion events, scans files,
 // matches them to library items, and imports them.
 type ImportPipeline struct {
+	statistics      *indexerstats.Store
 	db              *sql.DB
 	bus             eventbus.Bus
 	downloadSvc     *downloads.Service
@@ -135,6 +138,7 @@ func NewPipeline(opts PipelineOptions) (*ImportPipeline, error) {
 	}
 
 	p := &ImportPipeline{
+		statistics:      opts.Statistics,
 		db:              opts.DB,
 		bus:             opts.Bus,
 		downloadSvc:     opts.DownloadSvc,
@@ -200,6 +204,7 @@ func (p *ImportPipeline) RunImport(ctx context.Context, clientID, downloadID, ti
 	downloadPath, err := p.resolveDownloadPath(ctx, ev)
 	if err != nil {
 		p.recordFailure(ctx, "", "", title, "", err)
+		p.observeImport(ctx, ev, nil, err)
 		return nil, fmt.Errorf("resolve download path: %w", err)
 	}
 
@@ -248,6 +253,7 @@ func (p *ImportPipeline) handleCompleted(ctx context.Context, ev eventbus.Event)
 	if err != nil {
 		p.logger.Error("failed to resolve download path", "error", err, "title", completed.Title)
 		p.recordFailure(ctx, "", "", completed.Title, "", err)
+		p.observeImport(ctx, completed, nil, err)
 		if wfID != "" {
 			_ = p.wfEngine.FailImport(ctx, wfID, err.Error())
 		}
@@ -435,7 +441,8 @@ func isUnresolvedContentPath(path string) bool {
 }
 
 // processImport runs the full import pipeline for a single download.
-func (p *ImportPipeline) processImport(ctx context.Context, ev *downloads.DownloadCompletedEvent, downloadPath string) ([]string, error) {
+func (p *ImportPipeline) processImport(ctx context.Context, ev *downloads.DownloadCompletedEvent, downloadPath string) (pathsResult []string, importErr error) {
+	defer func() { p.observeImport(ctx, ev, pathsResult, importErr) }()
 	// 1. Verify the path exists
 	info, err := os.Stat(downloadPath)
 	if err != nil {
@@ -480,7 +487,7 @@ func (p *ImportPipeline) processImport(ctx context.Context, ev *downloads.Downlo
 			if err := p.recordStatus(ctx, "", "", downloadPath, "", StatusPendingReview, reason); err != nil {
 				return nil, err
 			}
-			return nil, fmt.Errorf("import pending review: %s", reason)
+			return nil, fmt.Errorf("%w: %s", errImportPendingReview, reason)
 		}
 	}
 
@@ -532,6 +539,7 @@ func (p *ImportPipeline) processImport(ctx context.Context, ev *downloads.Downlo
 }
 
 var errImportSkipped = errors.New("import skipped")
+var errImportPendingReview = errors.New("import pending review")
 
 // importSingleFile matches and imports a single media file that is the only
 // media file of its download (or a manual import of one file).

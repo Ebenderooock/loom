@@ -716,6 +716,9 @@ func (s *Service) handleRemove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Cancel any workflows tracking these downloads
+	for _, downloadID := range req.IDs {
+		s.historyStore.observeDownload(r.Context(), id, downloadID, "cancelled")
+	}
 	if s.orchestrator != nil {
 		s.orchestrator.NotifyDownloadRemoved(id, req.IDs)
 	}
@@ -1033,6 +1036,9 @@ func (s *Service) handleActivityRemove(w http.ResponseWriter, r *http.Request) {
 	}
 	s.registry.InvalidateStatus(req.ClientID)
 	// Cancel any workflows tracking these downloads
+	for _, downloadID := range req.IDs {
+		s.historyStore.observeDownload(r.Context(), req.ClientID, downloadID, "cancelled")
+	}
 	if s.orchestrator != nil {
 		s.orchestrator.NotifyDownloadRemoved(req.ClientID, req.IDs)
 	}
