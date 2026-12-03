@@ -12,6 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Import movies and series from an enabled Plex connection's watchlist, with
   separate lists for each media type.
 
+### Fixed
+
+- Preserve Plex Watchlist external IDs from RSS GUIDs and authenticated metadata,
+  including TVDB IDs when adding movies to the library.
+
 ## [0.4.7]
 
 This prerelease includes the changes prepared since 0.4.5. Back up your data

@@ -87,7 +87,7 @@ func (p *PlexProvider) Fetch(ctx context.Context, cfg ProviderConfig) ([]Item, e
 				return nil, fmt.Errorf("plex: invalid watchlist item")
 			}
 			key := strings.TrimSuffix(entry.Key, "/children")
-			detail, err := p.get(ctx, key, cfg.AccessToken)
+			detail, err := p.get(ctx, key+"?includeGuids=1", cfg.AccessToken)
 			if err != nil {
 				return nil, err
 			}
@@ -98,15 +98,13 @@ func (p *PlexProvider) Fetch(ctx context.Context, cfg ProviderConfig) ([]Item, e
 			if item.Year == 0 {
 				item.Year = detail.Metadata[0].Year
 			}
-			for _, guid := range detail.Metadata[0].Guid {
-				switch {
-				case strings.HasPrefix(guid.ID, "imdb://"):
-					item.IMDbID = strings.TrimPrefix(guid.ID, "imdb://")
-				case strings.HasPrefix(guid.ID, "tmdb://"):
-					item.TMDbID = strings.TrimPrefix(guid.ID, "tmdb://")
-				case strings.HasPrefix(guid.ID, "tvdb://"):
-					item.TVDbID = strings.TrimPrefix(guid.ID, "tvdb://")
+			for _, metadata := range []plexMetadata{entry, detail.Metadata[0]} {
+				for _, guid := range metadata.Guid {
+					setGUID(&item, guid.ID)
 				}
+			}
+			if item.IMDbID == "" && item.TMDbID == "" && item.TVDbID == "" {
+				return nil, fmt.Errorf("plex: metadata for %s has no external IDs", key)
 			}
 			items = append(items, item)
 		}

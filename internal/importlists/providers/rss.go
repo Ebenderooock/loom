@@ -77,12 +77,23 @@ func parseRSSItems(entries []rssItem) []Item {
 			imdbID = m
 		}
 
-		items = append(items, Item{
-			ExternalID: e.GUID,
-			Title:      title,
-			Year:       year,
-			IMDbID:     imdbID,
-		})
+		item := Item{
+			Title:  title,
+			Year:   year,
+			IMDbID: imdbID,
+		}
+		for _, guid := range e.GUIDs {
+			// Retain the last GUID as the source identity, as before.
+			item.ExternalID = guid
+			setGUID(&item, guid)
+		}
+		switch e.Category {
+		case "movie":
+			item.MediaType = "movie"
+		case "show":
+			item.MediaType = "series"
+		}
+		items = append(items, item)
 	}
 	return items
 }
@@ -116,9 +127,10 @@ type rssChannelDef struct {
 }
 
 type rssItem struct {
-	Title string `xml:"title"`
-	Link  string `xml:"link"`
-	GUID  string `xml:"guid"`
+	Title    string   `xml:"title"`
+	Link     string   `xml:"link"`
+	GUIDs    []string `xml:"guid"`
+	Category string   `xml:"category"`
 }
 
 type atomFeed struct {

@@ -592,6 +592,9 @@ func (m *SyncManager) addMovieToLibrary(ctx context.Context, l *ImportList, item
 	if imdbID != "" {
 		movie.IMDBID = &imdbID
 	}
+	if item.TVDbID != "" {
+		movie.TVDBID = &item.TVDbID
+	}
 
 	if err := m.moviesSvc.AddMovie(ctx, movie); err != nil {
 		// If the movie already exists (duplicate slug), treat as success.
