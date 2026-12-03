@@ -33,6 +33,9 @@ concurrency:
 jobs:
   build:
     name: Build ${{ inputs.target || 'arch-x64-7.1' }} (${{ github.ref_name }})
+    # Branch pushes already build prerelease packages from source.
+    # Published-release recipes require a stable version and source archive.
+    if: github.event_name != 'release' || !github.event.release.prerelease
     runs-on: ubuntu-latest
     env:
       RELEASE_TAG: ${{ inputs.tag || github.event.release.tag_name }}

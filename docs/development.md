@@ -47,10 +47,16 @@ The full `make help` lists every target with descriptions.
 
 ### Go CI shards and coverage
 
-CI runs four race/coverage shards per OS, plus a separate vet and non-race
-workflow-engine suite. PRs, pushes to `main` and `v*` release tags use hosted
-Ubuntu, macOS and Windows (at most twelve race jobs). Ordinary
-`prelease/**`/`prerelease/**` branch pushes use hosted Ubuntu only.
+Routine CI (PRs and `prelease/**`/`prerelease/**` branch pushes) runs four
+Linux race/coverage shards and one full regular suite each on hosted macOS and
+Windows: six test runners instead of twelve. Main pushes and stable `vX.Y.Z`
+tags retain four race shards per OS, including macOS and Windows. The separate
+vet and non-race workflow-engine suite runs on all three platforms in both
+modes, completing the regular suite on each OS. Platform-specific updater and
+installer checks remain enabled. Publisher-created prerelease tags do not
+trigger duplicate CI; publication is authorized by the source branch's CI.
+Routine CI intentionally defers macOS/Windows-specific race detection to main
+and stable-tag runs, without dropping their regular package tests.
 The required `Go (ubuntu-latest)` check, and the corresponding full-matrix OS
 checks, aggregate **all** Go jobs, including coverage merging. Any failed,
 cancelled or unexpectedly skipped prerequisite fails the gates. Builds still
@@ -61,24 +67,28 @@ subtracts the exact `./internal/workflows/...` discovery, and greedily assigns
 each remaining package once. Eight slow-package weights from job
 133605996611 seed the balance; new packages get a default weight and are
 included automatically. Weights are not elapsed-time predictions: package
-times overlap. Inspect the partition or reproduce one shard with:
+times overlap. Inspect the matrix or partition, or reproduce a test runner with:
 
 ```bash
+EVENT_NAME=pull_request REF=refs/pull/42/merge python3 -B scripts/go-ci.py matrix
 CGO_ENABLED=1 python3 -B scripts/go-ci.py plan --shards 4
 CGO_ENABLED=1 python3 -B scripts/go-ci.py test --shards 4 --shard 0 --coverage coverage-0.out
+python3 -B scripts/go-ci.py test --mode regular --shards 1 --shard 0
 CGO_ENABLED=0 go test -tags disable_libutp -count=1 -timeout 120s ./internal/workflows/...
 python3 -B -m unittest discover -s scripts -p 'test_*.py'
 ```
 
 Race runs retain `-race`, `-count=1`, `CGO_ENABLED=1` and `disable_libutp`;
-cached test results cannot substitute for execution. Ubuntu uploads uniquely
-named `coverage-shard-N` artifacts. CI validates the complete four-profile set,
+regular runs use `CGO_ENABLED=0`, `-count=1` and `disable_libutp`, without race
+instrumentation or coverage. Cached test results cannot substitute for execution.
+Ubuntu uploads uniquely named `coverage-shard-N` artifacts. CI validates the
+complete four-profile set,
 requires atomic mode, rejects overlapping blocks, and publishes one sorted
 `coverage.out` in the existing `coverage` artifact. The independent main-only
 coverage job in `integration.yml` is unchanged and does not consume this artifact.
 
-Race shards and the vet/workflows role use separate module/build cache keys,
-isolated from setup-go's general-purpose caches used by other jobs. Keys include
+Race shards, regular suites and the vet/workflows role use separate module/build
+cache keys, isolated from setup-go's general-purpose caches used by other jobs. Keys include
 OS, architecture, toolchain, role (including race build mode/tags and shard),
 `go.mod`/`go.sum` hash and commit SHA. New commits restore the latest compatible
 role-specific cache and save updated outputs rather than hitting an immutable
@@ -89,8 +99,9 @@ There is no claim that the previous shared cache lacked all race build outputs.
 
 Parallelism trades repeated setup, compilation and cache storage/transfer
 (including duplicated module caches) and potentially more runner-minutes for
-lower wall-clock time. No remote speedup has been measured yet; compare cold
-and warm CI runs before changing the four-shard limit or package weights.
+lower wall-clock time. Restricting routine macOS/Windows tests to one runner each
+reduces pressure on hosted capacity. No speedup is guaranteed: compare queue
+time and cold/warm execution time before changing shard limits or weights.
 
 Windows fixtures mark large files sparse before extending them, using the
 shared `internal/testutil.MarkSparse` helper rather than allocating media-sized
