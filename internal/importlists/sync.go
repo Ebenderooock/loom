@@ -191,6 +191,19 @@ func (m *SyncManager) SyncList(ctx context.Context, l *ImportList) error {
 		}
 	}
 
+	if l.ListType == ListTypePlexWatchlist && cfg.URL == "" && cfg.AccessToken == "" && m.connectSvc != nil {
+		conns, err := m.connectSvc.ListConnections(ctx)
+		if err != nil {
+			return fmt.Errorf("plex: unable to load connections: %w", err)
+		}
+		for _, c := range conns {
+			if c.Provider == connect.ProviderPlex && c.Enabled && c.Settings.APIKey != "" {
+				cfg.AccessToken = c.Settings.APIKey
+				break
+			}
+		}
+	}
+
 	// For TMDb lists, auto-fill the API key from the bundled key.
 	if (l.ListType == ListTypeTMDbList || l.ListType == ListTypeTMDbPopular) && cfg.APIKey == "" {
 		cfg.APIKey = m.tmdbAPIKey
@@ -390,7 +403,7 @@ func (m *SyncManager) providerFor(lt ListType, mediaType MediaType) providers.Li
 	case ListTypeTMDbPopular:
 		return providers.NewTMDbPopular()
 	case ListTypePlexWatchlist:
-		return providers.NewPlexWatchlist()
+		return providers.NewPlexWatchlist(string(mediaType))
 	case ListTypeRSS:
 		return providers.NewRSS()
 	case ListTypeMusicBrainzColl:
@@ -578,6 +591,9 @@ func (m *SyncManager) addMovieToLibrary(ctx context.Context, l *ImportList, item
 	}
 	if imdbID != "" {
 		movie.IMDBID = &imdbID
+	}
+	if item.TVDbID != "" {
+		movie.TVDBID = &item.TVDbID
 	}
 
 	if err := m.moviesSvc.AddMovie(ctx, movie); err != nil {
