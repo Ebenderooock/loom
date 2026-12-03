@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 - Preserve Plex Watchlist external IDs from RSS GUIDs and authenticated metadata,
   including TVDB IDs when adding movies to the library.
+- Update the indirect WebSocket dependency to address GO-2026-6278.
 
 ## [0.4.7]
 

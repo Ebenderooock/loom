@@ -18,11 +18,13 @@ const plexPageSize = 100
 
 var plexMetadataKey = regexp.MustCompile(`^/library/metadata/[a-zA-Z0-9_-]+(?:/children)?$`)
 
+// PlexProvider fetches a Plex account watchlist or its legacy RSS feed.
 type PlexProvider struct {
 	client    *http.Client
 	mediaType string
 }
 
+// NewPlexWatchlist returns a watchlist provider for movies or series.
 func NewPlexWatchlist(mediaType string) *PlexProvider {
 	return &PlexProvider{
 		client: &http.Client{
@@ -40,7 +42,7 @@ type plexMetadata struct {
 	Title string `json:"title"`
 	Type  string `json:"type"`
 	Year  int    `json:"year"`
-	Guid  []struct {
+	GUID  []struct {
 		ID string `json:"id"`
 	} `json:"Guid"`
 }
@@ -99,7 +101,7 @@ func (p *PlexProvider) Fetch(ctx context.Context, cfg ProviderConfig) ([]Item, e
 				item.Year = detail.Metadata[0].Year
 			}
 			for _, metadata := range []plexMetadata{entry, detail.Metadata[0]} {
-				for _, guid := range metadata.Guid {
+				for _, guid := range metadata.GUID {
 					setGUID(&item, guid.ID)
 				}
 			}
@@ -129,7 +131,7 @@ func (p *PlexProvider) get(ctx context.Context, path, token string) (*plexContai
 	if err != nil {
 		return nil, fmt.Errorf("plex: request failed")
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("plex: unexpected status %d", resp.StatusCode)
 	}
