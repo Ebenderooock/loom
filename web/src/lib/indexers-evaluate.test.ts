@@ -40,6 +40,7 @@ describe("evaluateResults", () => {
           leechers: 2,
           internal: true,
           scene: true,
+          stats_tokens: ["server-observation"],
         },
       ],
     });
@@ -60,6 +61,7 @@ describe("evaluateResults", () => {
         peers: 5,
         internal: true,
         scene: true,
+        stats_tokens: ["server-observation"],
       }),
     );
     expect(body.results[0].size_bytes).toBeUndefined();
@@ -74,5 +76,38 @@ describe("evaluateResults", () => {
     await expect(
       evaluateResults({ quality_profile_id: "assigned", results: [] }),
     ).rejects.toThrow("invalid policy preview");
+  });
+
+  it("round-trips raw search metadata without invalidating observation receipts", async () => {
+    vi.mocked(apiFetch).mockResolvedValue(
+      new Response(JSON.stringify({ total: 1, passed: 1, results: [] })),
+    );
+    await evaluateResults({
+      quality_profile_id: "assigned",
+      results: [
+        {
+          indexer_id: "one",
+          guid: "release-id",
+          title: "Example",
+          link: "https://example.test/release",
+          size: 2048,
+          pub_date: "2026-12-01T10:00:00Z",
+          peers: 8,
+          stats_tokens: ["raw-search-observation"],
+        },
+      ],
+    });
+    const body = JSON.parse(
+      String(vi.mocked(apiFetch).mock.calls[0]?.[1]?.body),
+    );
+    expect(body.results[0]).toEqual(
+      expect.objectContaining({
+        guid: "release-id",
+        size: 2048,
+        pub_date: "2026-12-01T10:00:00Z",
+        peers: 8,
+        stats_tokens: ["raw-search-observation"],
+      }),
+    );
   });
 });

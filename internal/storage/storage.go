@@ -3,7 +3,7 @@
 // rest of Loom. Two engines are supported: SQLite (modernc.org/sqlite,
 // pure-Go) for the single-binary deployment and Postgres (jackc/pgx via
 // database/sql) for shared/HA installs. Migrations live under
-// migrations/<engine>/ and are embedded; sqlc-generated query packages
+// migrations/<engine>/ and migrations/common/ and are embedded; sqlc-generated query packages
 // live under db/sqlite and db/postgres.
 package storage
 

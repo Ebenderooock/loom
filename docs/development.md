@@ -156,6 +156,8 @@ the Vite server.
 1. `internal/storage/migrations/sqlite/NNN_<summary>.sql` with `-- +goose Up`
    and `-- +goose Down` blocks.
 2. Mirror in `internal/storage/migrations/postgres/NNN_<summary>.sql`.
+   If the SQL is identical for both engines, use a single file in
+   `internal/storage/migrations/common/` instead.
 3. Add the queries under `internal/storage/queries/<engine>/<table>.sql`.
 4. `sqlc generate` to refresh `internal/storage/db/<engine>/`.
 5. `make test` — the suite runs against both engines.

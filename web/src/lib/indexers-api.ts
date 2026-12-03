@@ -120,6 +120,8 @@ export interface TestResult {
 }
 
 export interface SearchResult {
+  stats_tokens?: string[];
+  size?: number;
   indexer_id: string;
   title: string;
   guid?: string;
@@ -129,6 +131,8 @@ export interface SearchResult {
   seeders?: number;
   leechers?: number;
   publish_date?: string;
+  pub_date?: string;
+  peers?: number;
   categories?: number[];
   quality?: string;
   magnet_uri?: string;
@@ -482,13 +486,14 @@ export async function evaluateResults(
     season: params.season,
     episode: params.episode,
     results: params.results.map((r) => ({
+      stats_tokens: r.stats_tokens,
       indexer_id: r.indexer_id,
       title: r.title,
       guid: r.guid,
       link: r.link,
       info_url: r.info_url,
-      pub_date: r.publish_date,
-      size: r.size_bytes,
+      pub_date: r.publish_date ?? r.pub_date,
+      size: r.size_bytes ?? r.size,
       categories: r.categories,
       quality: r.quality,
       magnet_uri: r.magnet_uri,
@@ -497,7 +502,7 @@ export async function evaluateResults(
       peers:
         r.seeders != null && r.leechers != null
           ? r.seeders + r.leechers
-          : undefined,
+          : r.peers,
       freeleech: r.freeleech,
       internal: r.internal,
       scene: r.scene,

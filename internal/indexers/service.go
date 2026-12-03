@@ -12,6 +12,7 @@ import (
 
 	"github.com/ebenderooock/loom/internal/auditlog"
 	"github.com/ebenderooock/loom/internal/indexers/throttle"
+	"github.com/ebenderooock/loom/internal/indexerstats"
 )
 
 // Clock is the small time abstraction the package uses so tests can
@@ -28,6 +29,7 @@ func (SystemClock) Now() time.Time { return time.Now() }
 
 // ServiceOptions wires Service dependencies.
 type ServiceOptions struct {
+	Statistics      *indexerstats.Store
 	ProviderBudgets *ProviderBudgetStore
 	Repository      Repository
 	Registry        *Registry
@@ -78,6 +80,7 @@ type RouteMounter func(chi.Router)
 // the lifecycle that links a persisted Definition to a live Indexer
 // in the Registry.
 type Service struct {
+	statistics          *indexerstats.Store
 	providerBudgets     *ProviderBudgetStore
 	repo                Repository
 	registry            *Registry
@@ -133,6 +136,7 @@ func NewService(opts ServiceOptions) (*Service, error) {
 		avail = NewIndexerAvailability(opts.Clock)
 	}
 	return &Service{
+		statistics:          opts.Statistics,
 		providerBudgets:     opts.ProviderBudgets,
 		repo:                opts.Repository,
 		registry:            opts.Registry,
@@ -653,6 +657,7 @@ func (s *Service) Search(ctx context.Context, q Query, ids []string, perTimeout 
 	}
 	if len(availableIDs) > 0 {
 		agg = s.registry.Search(ctx, q, SearchOptions{
+			Observe:           s.observeSearch,
 			ProviderBudgets:   s.providerBudgets,
 			IndexerIDs:        availableIDs,
 			PerIndexerTimeout: perTimeout,
@@ -690,6 +695,7 @@ func (s *Service) Search(ctx context.Context, q Query, ids []string, perTimeout 
 			if ix, ok := s.registry.Get(id); ok {
 				name = ix.Name()
 			}
+			s.observeSearch(ctx, q, id, name, nil, 0, nil, true)
 			agg.Diagnostics.Indexers = append(agg.Diagnostics.Indexers, IndexerDiagnostic{
 				ID:           id,
 				Name:         name,
@@ -792,6 +798,7 @@ func (s *Service) SearchStream(ctx context.Context, q Query, ids []string, perTi
 	internal := make(chan StreamEvent, len(availableIDs)+16)
 	if len(availableIDs) > 0 {
 		go s.registry.SearchStream(ctx, q, SearchOptions{
+			Observe:           s.observeSearch,
 			ProviderBudgets:   s.providerBudgets,
 			IndexerIDs:        availableIDs,
 			PerIndexerTimeout: perTimeout,
@@ -803,11 +810,16 @@ func (s *Service) SearchStream(ctx context.Context, q Query, ids []string, perTi
 		close(internal)
 	}
 	for _, id := range skippedIDs {
+		name := id
+		if ix, ok := s.registry.Get(id); ok {
+			name = ix.Name()
+		}
 		select {
 		case events <- StreamEvent{Type: EventIndexerError, IndexerID: id,
 			Status: "skipped", Error: "circuit breaker cooldown"}:
 		case <-ctx.Done():
 		}
+		s.observeSearch(ctx, q, id, name, nil, 0, nil, true)
 	}
 
 	var totalResults int

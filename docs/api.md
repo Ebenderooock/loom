@@ -445,6 +445,8 @@ in `api/openapi/loom.yaml`.
 | `PATCH` | `/api/v1/collections/{id}/members/{member}` | admin | `200 LoomCollection` | Exclude/restore a member or override its local title. |
 | `GET\|POST` | `/debug/pprof/*` | gated by `debug.pprof` | varies | Standard `net/http/pprof` handlers. |
 | `GET` | `/api/v1/indexers/` | apiKey/bearer/cookie | `200 application/json` (`[]DefinitionWithHealth`) | List configured indexers with health; credential fields are omitted. |
+| `GET` | `/api/v1/indexers/stats` | apiKey/bearer/cookie | `200 IndexerStatisticsReport` | Compare indexer effectiveness over 7, 30, or 90 days. |
+| `GET` | `/api/v1/indexers/{id}/stats` | apiKey/bearer/cookie | `200 IndexerStatisticsReport` | View one configured or retained deleted indexer's statistics. |
 | `POST` | `/api/v1/indexers/` | admin | `201 application/json` (`Definition`) | Create an indexer. |
 | `GET` | `/api/v1/indexers/{id}` | apiKey/bearer/cookie | `200 application/json` (`DefinitionWithHealth`) | Fetch one indexer + health; credential fields are omitted. |
 | `PUT` | `/api/v1/indexers/{id}` | admin | `200 application/json` (`Definition`) | Replace an existing indexer's full definition. |
@@ -737,6 +739,13 @@ the test-config endpoint, which restores unchanged credentials without saving.
 
 The indexer routes accept and emit JSON. Conceptual reference lives
 in [indexers.md](indexers.md); routes are summarised below.
+
+Statistics endpoints accept `days` (7, 30, or 90; default 30) and
+`media_type` (`movie`, `tv`, `music`, or `other`). Download and import
+outcomes follow acquisition admission cohorts; zero-denominator rates are
+null. Import failures are neutral unless independently verified evidence
+establishes indexer responsibility. See [the statistics guide](web/indexers-ui.md#effectiveness-statistics)
+for definitions and retention.
 
 ```bash
 # Create
