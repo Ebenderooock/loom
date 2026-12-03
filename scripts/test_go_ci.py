@@ -1,4 +1,6 @@
 import importlib.util
+import io
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -15,6 +17,48 @@ SPEC.loader.exec_module(ci)
 
 
 class GoCITests(unittest.TestCase):
+    def test_routine_matrix_keeps_linux_race_and_full_regular_platform_suites(self):
+        for event, ref in [
+            ("pull_request", "refs/pull/42/merge"),
+            ("push", "refs/heads/prelease/1.2.3"),
+            ("push", "refs/heads/prerelease/1.2.3"),
+        ]:
+            with self.subTest(event=event, ref=ref):
+                jobs = ci.test_matrix(event, ref)["include"]
+                self.assertEqual(len(jobs), 6)
+                self.assertEqual(
+                    [job for job in jobs if job["mode"] == "race"],
+                    [{"os": "ubuntu-latest", "shard": shard, "shards": 4,
+                      "mode": "race"} for shard in range(4)],
+                )
+                self.assertEqual(
+                    [job for job in jobs if job["mode"] == "regular"],
+                    [{"os": os_name, "shard": 0, "shards": 1, "mode": "regular"}
+                     for os_name in ("macos-latest", "windows-latest")],
+                )
+
+    def test_main_and_stable_tags_keep_full_platform_race_coverage(self):
+        for ref in ("refs/heads/main", "refs/tags/v1.2.3"):
+            with self.subTest(ref=ref):
+                jobs = ci.test_matrix("push", ref)["include"]
+                self.assertEqual(len(jobs), 12)
+                for os_name in ("ubuntu-latest", "macos-latest", "windows-latest"):
+                    self.assertEqual(
+                        [job for job in jobs if job["os"] == os_name],
+                        [{"os": os_name, "shard": shard, "shards": 4,
+                          "mode": "race"} for shard in range(4)],
+                    )
+
+    @patch.dict(os.environ, {"EVENT_NAME": "push", "REF": "refs/heads/main"})
+    @patch("sys.argv", ["go-ci.py", "matrix"])
+    def test_matrix_command_emits_json_for_the_actions_matrix(self):
+        with patch("sys.stdout", new_callable=io.StringIO) as stdout:
+            ci.main()
+        self.assertEqual(
+            json.loads(stdout.getvalue()),
+            ci.test_matrix("push", "refs/heads/main"),
+        )
+
     def test_partition_covers_every_race_package_once_and_is_deterministic(self):
         workflows = {"loom/internal/workflows", "loom/internal/workflows/new"}
         race = {
@@ -90,6 +134,35 @@ class GoCITests(unittest.TestCase):
         with self.assertRaises(ValueError):
             ci.run_shard([], Path("coverage-0.out"))
         run.assert_not_called()
+
+    @patch.object(ci.subprocess, "run")
+    def test_regular_runner_executes_all_non_workflow_packages_without_coverage(self, run):
+        workflows = {"loom/internal/workflows"}
+        packages = {"loom/a", "loom/b"}
+        shard, = ci.partition(packages | workflows, workflows, 1)
+        ci.run_shard(shard, Path("unused.out"), mode="regular")
+        self.assertEqual(
+            run.call_args.args[0],
+            ["go", "test", "-tags", "disable_libutp", "-count=1", "loom/a", "loom/b"],
+        )
+        self.assertEqual(run.call_args.kwargs["env"]["CGO_ENABLED"], "0")
+        self.assertTrue(run.call_args.kwargs["check"])
+        run.side_effect = subprocess.CalledProcessError(1, ["go", "test"])
+        with self.assertRaises(subprocess.CalledProcessError):
+            ci.run_shard(shard, Path("unused.out"), mode="regular")
+
+    @patch("sys.argv", [
+        "go-ci.py", "test", "--mode", "regular", "--shards", "1", "--shard", "0",
+    ])
+    @patch.object(ci, "discover", return_value=[["loom/a", "loom/b"]])
+    @patch.object(ci, "run_shard")
+    def test_regular_command_passes_single_shard_and_mode_to_runner(self, run, discover):
+        with patch("sys.stdout", new_callable=io.StringIO):
+            ci.main()
+        discover.assert_called_once_with(1)
+        run.assert_called_once_with(
+            ["loom/a", "loom/b"], Path("coverage.out"), "regular",
+        )
 
     def test_merges_atomic_profiles_with_exactly_one_header(self):
         with tempfile.TemporaryDirectory() as temp:
