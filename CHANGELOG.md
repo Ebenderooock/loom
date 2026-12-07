@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Import movies and series from an enabled Plex connection's watchlist, with
+  separate lists for each media type.
 - Compare indexer search yield, matching, download completion, and import
   outcomes over 7, 30, or 90 days. Application and unverified import failures
   remain neutral rather than counting against indexers.
@@ -17,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Populate missing IMDb IDs in Import Lists from TMDB metadata, including
+  previously synced Plex items with cached artwork. Preserve resolved IDs on resync.
+- Preserve Plex Watchlist external IDs from RSS GUIDs and authenticated metadata,
+  including TVDB IDs when adding movies to the library.
 - Update the WebSocket dependency to address GO-2026-6278.
 
 ## [0.4.7]

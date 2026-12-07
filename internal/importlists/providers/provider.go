@@ -1,6 +1,9 @@
 package providers
 
-import "context"
+import (
+	"context"
+	"strings"
+)
 
 // ListProvider fetches items from an external list source.
 type ListProvider interface {
@@ -27,4 +30,19 @@ type Item struct {
 	TVDbID     string
 	PosterPath string
 	MediaType  string // "movie" or "series"; empty defaults to list-level setting
+}
+
+func setGUID(item *Item, guid string) {
+	provider, id, ok := strings.Cut(strings.TrimSpace(guid), "://")
+	if !ok || id == "" {
+		return
+	}
+	switch provider {
+	case "imdb":
+		item.IMDbID = id
+	case "tmdb":
+		item.TMDbID = id
+	case "tvdb":
+		item.TVDbID = id
+	}
 }

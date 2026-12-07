@@ -479,7 +479,7 @@ export const LIST_TYPES: {
     value: "plex_watchlist",
     label: "Plex Watchlist",
     mediaType: "movie",
-    fields: ["url"],
+    fields: [],
   },
   {
     value: "rss",

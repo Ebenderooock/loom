@@ -225,6 +225,12 @@ function ListRow({
         </Button>
       </div>
 
+      {syncMut.isError && (
+        <p role="alert" className="px-4 pb-3 text-sm text-destructive">
+          {syncMut.error.message}
+        </p>
+      )}
+
       {expanded && (
         <>
           {isVideoList && (
@@ -569,6 +575,9 @@ function AddListForm({ onDone }: { onDone: () => void }) {
                   setForm({
                     ...form,
                     list_type: val as ListType,
+                    url: "",
+                    api_key: "",
+                    access_token: "",
                     media_type:
                       LIST_TYPES.find((t) => t.value === val)?.mediaType ??
                       "movie",
@@ -592,6 +601,13 @@ function AddListForm({ onDone }: { onDone: () => void }) {
               <p className="col-span-full text-xs text-muted-foreground">
                 Credentials are automatically used from your Trakt connection in
                 Settings → Connections.
+              </p>
+            )}
+
+            {form.list_type === "plex_watchlist" && (
+              <p className="col-span-full text-xs text-muted-foreground">
+                Uses the first enabled Plex connection in Settings →
+                Connections. Create separate lists for movies and series.
               </p>
             )}
 
@@ -644,7 +660,9 @@ function AddListForm({ onDone }: { onDone: () => void }) {
                 <SelectContent>
                   <SelectItem value="movie">Movie</SelectItem>
                   <SelectItem value="series">Series</SelectItem>
-                  <SelectItem value="music">Music</SelectItem>
+                  {form.list_type !== "plex_watchlist" && (
+                    <SelectItem value="music">Music</SelectItem>
+                  )}
                 </SelectContent>
               </Select>
             </div>

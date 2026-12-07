@@ -155,8 +155,8 @@ func assertGateRejected(t *testing.T, path, request string) {
 	if got != "" {
 		t.Fatalf("rejected IPC request received a response: %q => %q", request, got)
 	}
-	// Peer authentication can close the socket before the client finishes writing.
-	if err != nil && !errors.Is(err, unix.EPIPE) && !errors.Is(err, unix.ECONNRESET) {
+	// Peer authentication can close the socket before writing or CloseWrite finishes.
+	if err != nil && !errors.Is(err, unix.EPIPE) && !errors.Is(err, unix.ECONNRESET) && !errors.Is(err, unix.ENOTCONN) {
 		t.Fatalf("unexpected IPC rejection error: %v", err)
 	}
 }
