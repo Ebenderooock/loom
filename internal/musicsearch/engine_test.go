@@ -7,13 +7,17 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"sync"
 	"testing"
 
 	"github.com/ebenderooock/loom/internal/customformats"
 	"github.com/ebenderooock/loom/internal/downloads"
 	"github.com/ebenderooock/loom/internal/indexers"
+	"github.com/ebenderooock/loom/internal/indexerstats"
+	"github.com/ebenderooock/loom/internal/kernel/config"
 	"github.com/ebenderooock/loom/internal/music"
+	"github.com/ebenderooock/loom/internal/storage"
 )
 
 type acquisitionMusicRepo struct {
@@ -165,16 +169,34 @@ func TestStandaloneListReleasesUsesCreditsAndConfiguredProfile(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			db, err := storage.Open(ctx, config.StorageConfig{
+				Engine: "sqlite", SQLite: config.SQLiteConfig{Path: filepath.Join(t.TempDir(), "stats.db")},
+			}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = db.Close() })
+			if err := db.Migrate(ctx); err != nil {
+				t.Fatal(err)
+			}
+			stats, err := indexerstats.New(ctx, db.DB(), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
 			indexer := &acquisitionTestIndexer{results: []indexers.Result{{
 				IndexerID: "music-test", GUID: "result-1", Title: tt.title,
 				Link: "https://downloads.example/test.torrent",
+			}, {
+				IndexerID: "music-test", GUID: "wrong-identity", Title: "Unrelated Performer - Unrelated Record MP3",
+				Link: "https://downloads.example/unrelated.torrent",
 			}}}
 			registry := indexers.NewRegistry()
 			if err := registry.Register(indexer); err != nil {
 				t.Fatal(err)
 			}
 			indexerSvc, err := indexers.NewService(indexers.ServiceOptions{
-				Repository: &acquisitionIndexerRepo{}, Registry: registry,
+				Repository: &acquisitionIndexerRepo{}, Registry: registry, Statistics: stats,
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -198,6 +220,16 @@ func TestStandaloneListReleasesUsesCreditsAndConfiguredProfile(t *testing.T) {
 			if len(candidates) != 1 || candidates[0].Allowed {
 				t.Fatalf("candidates = %+v, parsed=%+v terms=%v; want one profile-rejected FLAC candidate",
 					candidates, music.ParseMusic(tt.title), indexer.queryTerms())
+			}
+			for _, stages := range [][2]indexerstats.Stage{
+				{indexerstats.Passed, indexerstats.Rejected},
+				{indexerstats.Rejected, indexerstats.NotEvaluated},
+			} {
+				var count int
+				if err := db.DB().QueryRow(`SELECT COUNT(*) FROM indexer_stats_results WHERE identity_state=$1 AND quality_state=$2`,
+					stages[0], stages[1]).Scan(&count); err != nil || count == 0 {
+					t.Fatalf("missing recorded music stages %v: count=%d, error=%v", stages, count, err)
+				}
 			}
 			if len(repo.profileLookups) != 1 || repo.profileLookups[0] != tt.album.QualityProfileID {
 				t.Fatalf("profile lookups = %v, want %q", repo.profileLookups, tt.album.QualityProfileID)

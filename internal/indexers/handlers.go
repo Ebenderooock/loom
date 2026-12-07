@@ -32,6 +32,7 @@ func (s *Service) Mount(r chi.Router) {
 		r.Post("/search/stream", s.handleSearchStream)
 		r.Post("/test", s.handleTestConfig)
 		r.Get("/definitions", s.handleListDefinitions)
+		r.Get("/stats", s.handleStatistics)
 		r.Get("/provider-budgets", s.handleProviderBudgets)
 		r.Put("/provider-budgets/{budgetID}", s.handleConfigureProviderBudget)
 		r.Route("/{id}", func(r chi.Router) {
@@ -40,6 +41,7 @@ func (s *Service) Mount(r chi.Router) {
 			r.Patch("/", s.handlePatch)
 			r.Delete("/", s.handleDelete)
 			r.Get("/caps", s.handleCaps)
+			r.Get("/stats", s.handleStatistics)
 			r.Post("/test", s.handleTest)
 		})
 	})

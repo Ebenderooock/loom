@@ -3,6 +3,10 @@
 Loom can run on a Synology NAS as a native DSM package built from the
 [packaging recipe](../packaging/synology/), or via Docker (Container Manager).
 GitHub releases provide source and binaries, not ready-made `.spk` packages.
+The **Synology package** workflow builds `.spk` artifacts on `prelease/**`
+branch pushes and stable release publication. Published GitHub prereleases are
+skipped: use the branch workflow artifact for those builds. Manual dispatch
+expects a stable release tag, not a publisher-allocated `vX.Y.Z-pre.N` tag.
 
 ## Option A — Native DSM package (`.spk`)
 

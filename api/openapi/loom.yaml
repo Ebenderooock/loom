@@ -99,6 +99,101 @@ tags:
       manual merges. Reads resolve merged IDs; writes through stale merged IDs
       return 409 and require reloading the canonical collection.
 paths:
+  /api/v1/content-warnings/{mediaType}/{id}:
+    get:
+      tags: [titles]
+      operationId: getContentWarnings
+      summary: Retrieve community content warning votes for a library title
+      description: |
+        On-demand lookup by exact TMDB or IMDb identity. Community reports may
+        be incomplete. Clients displaying data must visibly link the attribution
+        "Powered by DoesTheDogDie.com" to https://www.doesthedogdie.com.
+      security: [{ cookieAuth: [] }, { apiKey: [] }, { bearerAuth: [] }]
+      parameters:
+        - name: mediaType
+          in: path
+          required: true
+          schema: { type: string, enum: [movie, series] }
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Matched title and topic votes
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [item, topics]
+                properties:
+                  item:
+                    type: object
+                    required: [id, name]
+                    properties:
+                      id: { type: integer }
+                      name: { type: string }
+                  topics:
+                    type: array
+                    items:
+                      type: object
+                      required: [topic_id, topic_name, yes_sum, no_sum, num_comments]
+                      properties:
+                        topic_id: { type: integer }
+                        topic_name: { type: string }
+                        yes_sum: { type: integer }
+                        no_sum: { type: integer }
+                        num_comments: { type: integer }
+        "400": { description: Unsupported media type }
+        "401": { description: Authentication required }
+        "404": { description: Title or unambiguous provider match not found }
+        "429": { description: Provider rate limit reached }
+        "500": { description: Title or settings unavailable }
+        "502": { description: Provider request failed }
+        "503": { description: Provider key or title service not configured }
+  /api/v1/content-warning-settings:
+    get:
+      tags: [system]
+      operationId: getContentWarningSettings
+      summary: Read redacted provider key status (admin only)
+      security: [{ cookieAuth: [] }, { apiKey: [] }, { bearerAuth: [] }]
+      responses:
+        "200":
+          description: Saved and environment key status; credentials are never returned
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ContentWarningSettings" }
+        "401": { description: Authentication required }
+        "403": { description: Administrator required }
+        "500": { description: Settings unavailable }
+        "503": { description: Administrator authentication not configured }
+    put:
+      tags: [system]
+      operationId: putContentWarningSettings
+      summary: Replace or clear the provider API key (admin only)
+      description: Saved keys override the server environment key; clearing restores the fallback.
+      security: [{ cookieAuth: [] }, { apiKey: [] }, { bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                api_key: { type: string, maxLength: 256, writeOnly: true }
+                clear_api_key: { type: boolean }
+      responses:
+        "200":
+          description: Redacted key status
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ContentWarningSettings" }
+        "400": { description: Invalid key or request }
+        "401": { description: Authentication required }
+        "403": { description: Administrator required }
+        "500": { description: Settings could not be saved }
+        "503": { description: Administrator authentication not configured }
   /api/v1/notifications:
     get:
       tags: [notifications]
@@ -3290,6 +3385,87 @@ paths:
         "409":
           $ref: "#/components/responses/Conflict"
 
+  /api/v1/indexers/stats:
+    get:
+      tags: [indexers]
+      summary: Compare persistent indexer effectiveness over a common period.
+      operationId: listIndexerStatistics
+      security:
+        - apiKey: []
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - name: days
+          in: query
+          schema:
+            type: integer
+            enum: [7, 30, 90]
+            default: 30
+        - name: media_type
+          in: query
+          schema:
+            type: string
+            enum: [movie, tv, music, other]
+      responses:
+        "200":
+          description: Counts, nullable rates, observation coverage, and admission-cohort outcomes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IndexerStatisticsReport"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          description: Statistics could not be queried; never replaced with an empty success.
+        "503":
+          description: Statistics collection is not configured.
+
+  /api/v1/indexers/{id}/stats:
+    get:
+      tags: [indexers]
+      summary: Inspect a configured or retained deleted indexer's effectiveness.
+      operationId: getIndexerStatistics
+      security:
+        - apiKey: []
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: days
+          in: query
+          schema:
+            type: integer
+            enum: [7, 30, 90]
+            default: 30
+        - name: media_type
+          in: query
+          schema:
+            type: string
+            enum: [movie, tv, music, other]
+      responses:
+        "200":
+          description: Report containing one indexer in data.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IndexerStatisticsReport"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Neither a configured indexer nor retained activity has this ID.
+        "500":
+          description: Statistics query failed.
+        "503":
+          description: Statistics collection is not configured.
+
   /api/v1/indexers/provider-budgets:
     get:
       tags: [indexers]
@@ -4589,6 +4765,12 @@ paths:
 
 components:
   schemas:
+    ContentWarningSettings:
+      type: object
+      required: [key_set, key_from_env]
+      properties:
+        key_set: { type: boolean, description: A key is saved in the database }
+        key_from_env: { type: boolean, description: The environment fallback is active }
     NotificationConnectionInput:
       type: object
       description: Connection settings and event subscriptions. On creation, omitted event subscriptions default to false.
@@ -5790,6 +5972,156 @@ components:
           minimum: 0
           description: Set the retry budget override. Pass `0` to disable retries; omit to leave unchanged.
 
+    IndexerStatisticsRate:
+      type: object
+      required: [value, numerator, denominator]
+      description: Zero denominator means unavailable, not zero percent. Yield may exceed one.
+      properties:
+        value:
+          type: number
+          nullable: true
+        numerator:
+          type: integer
+          format: int64
+        denominator:
+          type: integer
+          format: int64
+
+    IndexerStatisticsCounts:
+      type: object
+      additionalProperties:
+        type: integer
+        format: int64
+
+    IndexerStatisticsReport:
+      type: object
+      required:
+        [
+          from,
+          to,
+          tracking_since,
+          complete,
+          definition_version,
+          media_type,
+          data,
+        ]
+      properties:
+        from:
+          type: string
+          format: date-time
+        to:
+          type: string
+          format: date-time
+        tracking_since:
+          type: string
+          format: date-time
+          description: Collection starts on rollout; no historical backfill.
+        complete:
+          type: boolean
+          description: No known collection gap in the reporting period; historical coverage starts at tracking_since.
+        last_collection_gap:
+          type: string
+          format: date-time
+        definition_version:
+          type: integer
+          enum: [1]
+        media_type:
+          type: string
+          description: Empty means all media; other means unscoped.
+        data:
+          type: array
+          items:
+            type: object
+            required:
+              [
+                indexer_id,
+                indexer_name,
+                configured,
+                enabled,
+                search,
+                matching,
+                acquisition,
+              ]
+            properties:
+              indexer_id:
+                type: string
+              indexer_name:
+                type: string
+              configured:
+                type: boolean
+              enabled:
+                type: boolean
+              search:
+                type: object
+                properties:
+                  successful:
+                    type: integer
+                  failed:
+                    type: integer
+                  cancelled:
+                    type: integer
+                  skipped:
+                    type: integer
+                  raw_results:
+                    type: integer
+                  usable_results:
+                    type: integer
+                  empty:
+                    type: integer
+                  response_ms:
+                    type: integer
+                    format: int64
+                  response_samples:
+                    type: integer
+                  yield:
+                    $ref: "#/components/schemas/IndexerStatisticsRate"
+              matching:
+                type: object
+                properties:
+                  identity:
+                    $ref: "#/components/schemas/IndexerStatisticsRate"
+                  quality:
+                    $ref: "#/components/schemas/IndexerStatisticsRate"
+                  reasons:
+                    $ref: "#/components/schemas/IndexerStatisticsCounts"
+              acquisition:
+                type: object
+                description: Latest outcomes of attempts admitted in [from,to), not events completed in that interval.
+                properties:
+                  attempts:
+                    type: integer
+                  queued:
+                    type: integer
+                  pending_submissions:
+                    type: integer
+                  submission_errors:
+                    $ref: "#/components/schemas/IndexerStatisticsCounts"
+                  downloads:
+                    $ref: "#/components/schemas/IndexerStatisticsCounts"
+                  completion:
+                    $ref: "#/components/schemas/IndexerStatisticsRate"
+                  imports:
+                    type: object
+                    properties:
+                      successful:
+                        type: integer
+                      confirmed_indexer_failures:
+                        type: integer
+                      neutral_failures:
+                        type: integer
+                      partial:
+                        type: integer
+                      pending:
+                        type: integer
+                      review:
+                        type: integer
+                  import_responsibility:
+                    $ref: "#/components/schemas/IndexerStatisticsCounts"
+                  import_reliability:
+                    allOf:
+                      - $ref: "#/components/schemas/IndexerStatisticsRate"
+                    description: Successful imports / (successful imports + confirmed indexer-caused failures). Application, policy/check, and unverified failures are excluded.
+
     IndexerHealth:
       type: object
       required: [indexer_id, status, last_checked_at]
@@ -6087,6 +6419,15 @@ components:
       type: object
       required: [indexer_id, title, link]
       properties:
+        stats_tokens:
+          type: array
+          description: Opaque observation receipts. Return unchanged with actual evaluation inputs; never synthesize receipts or include them in policy previews.
+          items:
+            type: string
+        size:
+          type: integer
+          format: int64
+          description: Raw search-result size in bytes.
         indexer_id:
           type: string
         title:
