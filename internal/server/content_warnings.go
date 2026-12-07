@@ -37,8 +37,24 @@ type warningItem struct {
 	} `json:"topicItemStats"`
 }
 
+type warningRating struct {
+	ID                 int    `json:"id"`
+	Yes                int    `json:"yes"`
+	No                 int    `json:"no"`
+	TriggerDescription string `json:"triggerDescription"`
+	CueDescription     string `json:"cueDescription"`
+}
+
+type contentWarningComment struct {
+	ID                 int    `json:"id"`
+	Vote               string `json:"vote"`
+	TriggerDescription string `json:"trigger_description,omitempty"`
+	CueDescription     string `json:"cue_description,omitempty"`
+}
+
 var errWarningNotFound = errors.New("content warning match not found")
 var errWarningRateLimited = errors.New("content warning provider rate limit reached")
+var errWarningTitleUnavailable = errors.New("title service unavailable")
 
 func newWarningClient(key string) *warningClient {
 	return &warningClient{
@@ -116,6 +132,48 @@ func (c *warningClient) lookup(ctx context.Context, mediaType string, tmdbID, im
 	return nil, errWarningNotFound
 }
 
+func (c *warningClient) ratings(ctx context.Context, itemID, topicID int) ([]warningRating, error) {
+	var ratings []warningRating
+	path := fmt.Sprintf("/items/%d/ratings?%s", itemID, url.Values{
+		"topicId": {strconv.Itoa(topicID)},
+	}.Encode())
+	if err := c.get(ctx, path, &ratings); err != nil {
+		return nil, err
+	}
+	return ratings, nil
+}
+
+func (s *Server) warningTitleIDs(ctx context.Context, mediaType, id string) (*string, *string, error) {
+	switch mediaType {
+	case "movie":
+		if s.moviesSvc == nil {
+			return nil, nil, errWarningTitleUnavailable
+		}
+		movie, err := s.moviesSvc.GetMovie(ctx, id)
+		if err != nil {
+			return nil, nil, err
+		}
+		if movie == nil {
+			return nil, nil, sql.ErrNoRows
+		}
+		return movie.TMDBID, movie.IMDBID, nil
+	case "series":
+		if s.seriesSvc == nil {
+			return nil, nil, errWarningTitleUnavailable
+		}
+		series, err := s.seriesSvc.GetSeries(ctx, id)
+		if err != nil {
+			return nil, nil, err
+		}
+		if series == nil {
+			return nil, nil, sql.ErrNoRows
+		}
+		return series.TMDBID, series.IMDBID, nil
+	default:
+		return nil, nil, fmt.Errorf("unsupported media type %q", mediaType)
+	}
+}
+
 func (s *Server) contentWarnings(client *warningClient) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -131,36 +189,16 @@ func (s *Server) contentWarnings(client *warningClient) http.HandlerFunc {
 			return
 		}
 		if key == "" {
-			titleActionError(w, http.StatusServiceUnavailable, "Content warnings are not configured. Configure them in Settings > Integrations.")
+			titleActionError(w, http.StatusServiceUnavailable, "Content warnings are not configured. Add a DoesTheDogDie connection in Settings > Integrations > Connect.")
 			return
 		}
-		var tmdbID, imdbID *string
-		switch {
-		case mediaType == "movie" && s.moviesSvc != nil:
-			var movieFound bool
-			movie, lookupErr := s.moviesSvc.GetMovie(r.Context(), id)
-			err = lookupErr
-			if movie != nil {
-				movieFound = true
-				tmdbID, imdbID = movie.TMDBID, movie.IMDBID
-			}
-			if err == nil && !movieFound {
-				err = sql.ErrNoRows
-			}
-		case mediaType == "series" && s.seriesSvc != nil:
-			show, lookupErr := s.seriesSvc.GetSeries(r.Context(), id)
-			err = lookupErr
-			if show != nil {
-				tmdbID, imdbID = show.TMDBID, show.IMDBID
-			} else if err == nil {
-				err = sql.ErrNoRows
-			}
-		default:
-			titleActionError(w, http.StatusServiceUnavailable, "Title service is unavailable.")
-			return
-		}
+		tmdbID, imdbID, err := s.warningTitleIDs(r.Context(), mediaType, id)
 		if errors.Is(err, sql.ErrNoRows) {
 			titleActionError(w, http.StatusNotFound, "Title not found.")
+			return
+		}
+		if errors.Is(err, errWarningTitleUnavailable) {
+			titleActionError(w, http.StatusServiceUnavailable, "Title service is unavailable.")
 			return
 		}
 		if err != nil {
@@ -194,5 +232,104 @@ func (s *Server) contentWarnings(client *warningClient) http.HandlerFunc {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"item": map[string]any{"id": item.ID, "name": item.Name}, "topics": topics,
 		})
+	}
+}
+
+func (s *Server) contentWarningComments(client *warningClient) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		mediaType, id := chi.URLParam(r, "mediaType"), chi.URLParam(r, "id")
+		if mediaType != "movie" && mediaType != "series" {
+			titleActionError(w, http.StatusBadRequest, "Unsupported media type.")
+			return
+		}
+		topicID, err := strconv.Atoi(chi.URLParam(r, "topicID"))
+		if err != nil || topicID <= 0 {
+			titleActionError(w, http.StatusBadRequest, "Invalid content warning topic.")
+			return
+		}
+		key, err := s.effectiveWarningKey(r.Context(), client.key)
+		if err != nil {
+			s.logger.ErrorContext(r.Context(), "content warning settings lookup failed", "error", err)
+			titleActionError(w, http.StatusInternalServerError, "Could not load content warning settings.")
+			return
+		}
+		if key == "" {
+			titleActionError(w, http.StatusServiceUnavailable, "Content warnings are not configured. Add a DoesTheDogDie connection in Settings > Integrations > Connect.")
+			return
+		}
+		tmdbID, imdbID, err := s.warningTitleIDs(r.Context(), mediaType, id)
+		if errors.Is(err, sql.ErrNoRows) {
+			titleActionError(w, http.StatusNotFound, "Title not found.")
+			return
+		}
+		if errors.Is(err, errWarningTitleUnavailable) {
+			titleActionError(w, http.StatusServiceUnavailable, "Title service is unavailable.")
+			return
+		}
+		if err != nil {
+			s.logger.ErrorContext(r.Context(), "content warning title lookup failed", "media_type", mediaType, "error", err)
+			titleActionError(w, http.StatusInternalServerError, "Could not load the title.")
+			return
+		}
+
+		activeClient := *client
+		activeClient.key = key
+		item, err := activeClient.lookup(r.Context(), mediaType, tmdbID, imdbID)
+		if errors.Is(err, errWarningNotFound) {
+			titleActionError(w, http.StatusNotFound, "No unambiguous content warning match was found.")
+			return
+		}
+		if errors.Is(err, errWarningRateLimited) {
+			titleActionError(w, http.StatusTooManyRequests, "DoesTheDogDie.com rate limit reached. Try again later.")
+			return
+		}
+		if err != nil {
+			s.logger.WarnContext(r.Context(), "content warning provider request failed", "media_type", mediaType, "error", err)
+			titleActionError(w, http.StatusBadGateway, "DoesTheDogDie.com is unavailable or rejected the request.")
+			return
+		}
+		topicFound := false
+		for _, topic := range item.Topics {
+			if topic.TopicID == topicID {
+				topicFound = true
+				break
+			}
+		}
+		if !topicFound {
+			titleActionError(w, http.StatusNotFound, "Content warning topic not found.")
+			return
+		}
+
+		ratings, err := activeClient.ratings(r.Context(), item.ID, topicID)
+		if errors.Is(err, errWarningRateLimited) {
+			titleActionError(w, http.StatusTooManyRequests, "DoesTheDogDie.com rate limit reached. Try again later.")
+			return
+		}
+		if err != nil {
+			s.logger.WarnContext(r.Context(), "content warning comments request failed", "media_type", mediaType, "topic_id", topicID, "error", err)
+			titleActionError(w, http.StatusBadGateway, "DoesTheDogDie.com is unavailable or rejected the request.")
+			return
+		}
+		comments := make([]contentWarningComment, 0, len(ratings))
+		for _, rating := range ratings {
+			if strings.TrimSpace(rating.TriggerDescription) == "" &&
+				strings.TrimSpace(rating.CueDescription) == "" {
+				continue
+			}
+			vote := "Mixed"
+			if rating.Yes > rating.No {
+				vote = "Yes"
+			} else if rating.No > rating.Yes {
+				vote = "No"
+			}
+			comments = append(comments, contentWarningComment{
+				ID:                 rating.ID,
+				Vote:               vote,
+				TriggerDescription: rating.TriggerDescription,
+				CueDescription:     rating.CueDescription,
+			})
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"comments": comments})
 	}
 }

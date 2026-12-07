@@ -113,7 +113,6 @@ import { useAPIKeys, useCreateAPIKey } from "@/lib/api-keys-api";
 import { DownloadForm } from "@/components/downloads/download-form";
 import { AppearanceSettings } from "@/components/appearance-settings";
 import { UpdateSettings } from "@/components/update-settings";
-import { ContentWarningSettings } from "@/components/settings/content-warning-settings";
 
 // ─── Types ──────────────────────────────────────────────────────────────
 
@@ -1619,6 +1618,7 @@ export function ConnectPanel() {
   const [formName, setFormName] = React.useState("");
   const [formHost, setFormHost] = React.useState("");
   const [formApiKey, setFormApiKey] = React.useState("");
+  const [formApiKeyConfigured, setFormApiKeyConfigured] = React.useState(false);
   const [formNotifyOnImport, setFormNotifyOnImport] = React.useState(true);
   const [formEnabled, setFormEnabled] = React.useState(true);
   const [testResult, setTestResult] = React.useState<{
@@ -1663,6 +1663,7 @@ export function ConnectPanel() {
   }, [trakt_code, connections, navigate]);
 
   const isTrakt = formProvider === "trakt";
+  const isDoesTheDogDie = formProvider === "doesthedogdie";
 
   const openCreate = () => {
     setEditing(null);
@@ -1670,6 +1671,7 @@ export function ConnectPanel() {
     setFormName("");
     setFormHost("");
     setFormApiKey("");
+    setFormApiKeyConfigured(false);
     setFormClientId("");
     setFormClientSecret("");
     setFormNotifyOnImport(true);
@@ -1686,6 +1688,9 @@ export function ConnectPanel() {
     setFormName(c.name);
     setFormHost(c.settings.host ?? "");
     setFormApiKey(c.settings.api_key ?? "");
+    setFormApiKeyConfigured(
+      c.api_key_configured ?? Boolean(c.settings.api_key),
+    );
     setFormClientId(c.settings.client_id ?? "");
     setFormClientSecret(c.settings.client_secret ?? "");
     setFormNotifyOnImport(c.notify_on_import);
@@ -1706,24 +1711,19 @@ export function ConnectPanel() {
     enabled: formEnabled,
     settings: isTrakt
       ? { client_id: formClientId, client_secret: formClientSecret }
-      : { host: formHost, api_key: formApiKey },
-    notify_on_import: formNotifyOnImport,
+      : isDoesTheDogDie
+        ? { api_key: formApiKey }
+        : { host: formHost, api_key: formApiKey },
+    notify_on_import: !isDoesTheDogDie && formNotifyOnImport,
   });
 
   const handleSave = () => {
+    const body = buildBody();
     if (editing) {
       updateMut.mutate(
         {
           id: editing.id,
-          body: {
-            name: formName,
-            provider: formProvider,
-            enabled: formEnabled,
-            settings: isTrakt
-              ? { client_id: formClientId, client_secret: formClientSecret }
-              : { host: formHost, api_key: formApiKey },
-            notify_on_import: formNotifyOnImport,
-          },
+          body,
         },
         {
           onSuccess: () => {
@@ -1861,7 +1861,8 @@ export function ConnectPanel() {
             Connections
           </h3>
           <p className="text-xs text-muted-foreground">
-            Connect Loom to media servers for library refresh on import.
+            Connect Loom to media services for library refresh, watchlist sync,
+            and content warnings.
           </p>
         </div>
         <Button size="sm" onClick={openCreate}>
@@ -2009,8 +2010,6 @@ export function ConnectPanel() {
         </CardContent>
       </Card>
 
-      <ContentWarningSettings />
-
       {/* Add / Edit Dialog */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent className="sm:max-w-lg">
@@ -2050,7 +2049,13 @@ export function ConnectPanel() {
               <Input
                 value={formName}
                 onChange={(e) => setFormName(e.target.value)}
-                placeholder={isTrakt ? "My Trakt Account" : "My Plex Server"}
+                placeholder={
+                  isTrakt
+                    ? "My Trakt Account"
+                    : isDoesTheDogDie
+                      ? "DoesTheDogDie"
+                      : "My Plex Server"
+                }
               />
             </div>
 
@@ -2105,6 +2110,48 @@ export function ConnectPanel() {
                   </div>
                 )}
               </>
+            ) : isDoesTheDogDie ? (
+              <div className="space-y-1.5">
+                <Label>API Key</Label>
+                <Input
+                  type="password"
+                  autoComplete="new-password"
+                  value={formApiKey}
+                  onChange={(e) => setFormApiKey(e.target.value)}
+                  placeholder={
+                    editing && formApiKeyConfigured
+                      ? "Leave blank to keep the saved key"
+                      : "DoesTheDogDie API key"
+                  }
+                />
+                {editing && formApiKeyConfigured && (
+                  <p className="text-xs text-muted-foreground">
+                    An API key is saved. Leave this blank to keep it, or enter a
+                    replacement.
+                  </p>
+                )}
+                <p className="text-xs text-muted-foreground">
+                  Get a key from your{" "}
+                  <a
+                    href="https://www.doesthedogdie.com/profile"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-primary underline"
+                  >
+                    DoesTheDogDie profile
+                  </a>
+                  . Review the{" "}
+                  <a
+                    href="https://www.doesthedogdie.com/api/terms"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-primary underline"
+                  >
+                    API terms
+                  </a>{" "}
+                  before connecting.
+                </p>
+              </div>
             ) : (
               <>
                 <div className="space-y-1.5">
@@ -2128,13 +2175,15 @@ export function ConnectPanel() {
               </>
             )}
 
-            <div className="flex items-center justify-between">
-              <Label>Notify on Import</Label>
-              <Switch
-                checked={formNotifyOnImport}
-                onCheckedChange={setFormNotifyOnImport}
-              />
-            </div>
+            {!isDoesTheDogDie && (
+              <div className="flex items-center justify-between">
+                <Label>Notify on Import</Label>
+                <Switch
+                  checked={formNotifyOnImport}
+                  onCheckedChange={setFormNotifyOnImport}
+                />
+              </div>
+            )}
 
             <div className="flex items-center justify-between">
               <Label>Enabled</Label>
@@ -2199,7 +2248,12 @@ export function ConnectPanel() {
                   <Button
                     variant="outline"
                     onClick={handleTest}
-                    disabled={isTesting || !formHost}
+                    disabled={
+                      isTesting ||
+                      (isDoesTheDogDie
+                        ? !formApiKey && !(editing && formApiKeyConfigured)
+                        : !formHost)
+                    }
                   >
                     {isTesting ? (
                       <Loader2 className="mr-1 h-4 w-4 animate-spin" />
@@ -2217,7 +2271,13 @@ export function ConnectPanel() {
                     </Button>
                     <Button
                       onClick={handleSave}
-                      disabled={isSaving || !formName || !formHost}
+                      disabled={
+                        isSaving ||
+                        !formName ||
+                        (isDoesTheDogDie
+                          ? !formApiKey && !(editing && formApiKeyConfigured)
+                          : !formHost)
+                      }
                     >
                       {isSaving && (
                         <Loader2 className="mr-1 h-4 w-4 animate-spin" />

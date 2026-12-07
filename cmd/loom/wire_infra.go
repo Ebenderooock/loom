@@ -53,7 +53,7 @@ func wireInfra(
 	logger *slog.Logger,
 ) (*infraWiring, error) {
 	// Connect (media server integrations)
-	connectSvc := connect.NewService(db.DB())
+	connectSvc := connect.NewService(db.DB(), db.Engine())
 	wiring.ConnectService = connectSvc
 
 	// Media analytics — live stream monitoring + watch history, sampled from

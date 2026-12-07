@@ -7,14 +7,42 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("loads only on request, labels votes without declaring safety, and hides spoilers when closed", async () => {
-  let resolve!: (response: Response) => void;
-  const fetchMock = vi.fn(
-    () =>
-      new Promise<Response>((done) => {
-        resolve = done;
+it("shows voted topics as summaries and expands vote splits and comments on request", async () => {
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(
+      Response.json({
+        item: { id: 5, name: "Matched movie" },
+        topics: [
+          {
+            topic_id: 1,
+            topic_name: "A sensitive topic?",
+            yes_sum: 3,
+            no_sum: 2,
+            num_comments: 4,
+          },
+          {
+            topic_id: 2,
+            topic_name: "Another topic?",
+            yes_sum: 0,
+            no_sum: 0,
+            num_comments: 0,
+          },
+        ],
       }),
-  );
+    )
+    .mockResolvedValueOnce(
+      Response.json({
+        comments: [
+          {
+            id: 1,
+            vote: "Yes",
+            trigger_description: "The dog is injured.",
+            cue_description: "During the final scene.",
+          },
+        ],
+      }),
+    );
   vi.stubGlobal("fetch", fetchMock);
   render(<ContentWarnings mediaType="movie" mediaId="local/id" />);
   const user = userEvent.setup();
@@ -27,36 +55,33 @@ it("loads only on request, labels votes without declaring safety, and hides spoi
 
   await user.click(toggle);
   expect(toggle).toHaveAttribute("aria-expanded", "true");
-  expect(screen.getByRole("status")).toHaveTextContent("Loading");
   expect(fetchMock).toHaveBeenCalledWith(
     "/api/v1/content-warnings/movie/local%2Fid",
     expect.objectContaining({ method: "GET", credentials: "include" }),
   );
-  resolve(
-    Response.json({
-      item: { id: 5, name: "Matched movie" },
-      topics: [
-        {
-          topic_id: 1,
-          topic_name: "A sensitive topic?",
-          yes_sum: 3,
-          no_sum: 2,
-          num_comments: 4,
-        },
-        {
-          topic_id: 2,
-          topic_name: "Another topic?",
-          yes_sum: 0,
-          no_sum: 0,
-          num_comments: 0,
-        },
-      ],
-    }),
-  );
-  expect(await screen.findByText("A sensitive topic?")).toBeVisible();
-  expect(screen.getByText("Yes: 3 · No: 2 · Comments: 4")).toBeVisible();
-  expect(screen.getByText(/No votes yet/)).toBeVisible();
+  const topic = await screen.findByRole("button", {
+    name: /A sensitive topic\?\s*Yes/,
+  });
+  expect(topic).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: /Another topic\?/ }),
+  ).not.toBeInTheDocument();
+  expect(screen.queryByText("Yes: 3")).not.toBeInTheDocument();
   expect(screen.getByText(/not a guarantee of safety/)).toBeVisible();
+
+  await user.click(topic);
+  expect(screen.getByText("Yes: 3")).toBeVisible();
+  expect(screen.getByText("No: 2")).toBeVisible();
+  expect(
+    screen.getByRole("img", { name: "Vote split: 3 yes and 2 no" }),
+  ).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "View Comments" }));
+  expect(await screen.findByText("The dog is injured.")).toBeVisible();
+  expect(fetchMock).toHaveBeenLastCalledWith(
+    "/api/v1/content-warnings/movie/local%2Fid/topics/1/comments",
+    expect.objectContaining({ method: "GET", credentials: "include" }),
+  );
+
   await user.click(toggle);
   expect(screen.queryByText("A sensitive topic?")).not.toBeInTheDocument();
 });
@@ -64,11 +89,20 @@ it("loads only on request, labels votes without declaring safety, and hides spoi
 it("shows an empty state without implying the title is safe", async () => {
   vi.stubGlobal(
     "fetch",
-    vi
-      .fn()
-      .mockResolvedValue(
-        Response.json({ item: { id: 1, name: "Show" }, topics: [] }),
-      ),
+    vi.fn().mockResolvedValue(
+      Response.json({
+        item: { id: 1, name: "Show" },
+        topics: [
+          {
+            topic_id: 1,
+            topic_name: "No votes",
+            yes_sum: 0,
+            no_sum: 0,
+            num_comments: 0,
+          },
+        ],
+      }),
+    ),
   );
   render(<ContentWarnings mediaType="series" mediaId="show-1" />);
   await userEvent.click(

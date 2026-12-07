@@ -6,26 +6,28 @@ import (
 	"time"
 )
 
-// ProviderType represents the kind of media server.
+// ProviderType represents a connected media service.
 type ProviderType string
 
 const (
-	ProviderPlex     ProviderType = "plex"
-	ProviderEmby     ProviderType = "emby"
-	ProviderJellyfin ProviderType = "jellyfin"
-	ProviderTrakt    ProviderType = "trakt"
+	ProviderPlex          ProviderType = "plex"
+	ProviderEmby          ProviderType = "emby"
+	ProviderJellyfin      ProviderType = "jellyfin"
+	ProviderTrakt         ProviderType = "trakt"
+	ProviderDoesTheDogDie ProviderType = "doesthedogdie"
 )
 
 // Connection maps to the connections table.
 type Connection struct {
-	ID             string           `json:"id"`
-	Name           string           `json:"name"`
-	Provider       ProviderType     `json:"provider"`
-	Enabled        bool             `json:"enabled"`
-	Settings       ProviderSettings `json:"settings"`
-	NotifyOnImport bool             `json:"notify_on_import"`
-	CreatedAt      time.Time        `json:"created_at"`
-	UpdatedAt      time.Time        `json:"updated_at"`
+	ID               string           `json:"id"`
+	Name             string           `json:"name"`
+	Provider         ProviderType     `json:"provider"`
+	Enabled          bool             `json:"enabled"`
+	Settings         ProviderSettings `json:"settings"`
+	APIKeyConfigured bool             `json:"api_key_configured,omitempty"`
+	NotifyOnImport   bool             `json:"notify_on_import"`
+	CreatedAt        time.Time        `json:"created_at"`
+	UpdatedAt        time.Time        `json:"updated_at"`
 }
 
 // ProviderSettings holds config for all provider types.

@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -51,6 +52,67 @@ func TestContentWarningsHandler(t *testing.T) {
 				t.Fatalf("disabled: got %d", response.Code)
 			}
 		})
+	}
+}
+
+func TestContentWarningCommentsHandler(t *testing.T) {
+	s, _, _ := titleActionFixture(t, "movie")
+	if _, err := s.db.DB().Exec("UPDATE movies SET tmdb_id = ? WHERE id = ?", "42", "title"); err != nil {
+		t.Fatal(err)
+	}
+	var requests []string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-API-KEY") != "secret" {
+			t.Error("API key was not sent")
+		}
+		requests = append(requests, r.URL.RequestURI())
+		switch r.URL.RequestURI() {
+		case "/items?tmdb=42":
+			fmt.Fprint(w, `[{"id":7,"itemTypeName":"Movie","tmdbId":42}]`)
+		case "/items/7":
+			fmt.Fprint(w, `{"id":7,"topicItemStats":[{"topicId":153,"topicName":"a dog dies","yesSum":5,"noSum":2,"numComments":1}]}`)
+		case "/items/7/ratings?topicId=153":
+			fmt.Fprint(w, `[
+				{"id":1,"yes":1,"no":0,"triggerDescription":"A dog is injured.","cueDescription":"During the final scene."},
+				{"id":2,"yes":0,"no":1}
+			]`)
+		default:
+			t.Errorf("unexpected request %s", r.URL.RequestURI())
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer upstream.Close()
+	client := newWarningClient("secret")
+	client.baseURL = upstream.URL
+	router := chi.NewRouter()
+	router.Get("/content-warnings/{mediaType}/{id}/topics/{topicID}/comments", s.contentWarningComments(client))
+
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, httptest.NewRequest(
+		http.MethodGet,
+		"/content-warnings/movie/title/topics/153/comments",
+		nil,
+	))
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d: %s", response.Code, http.StatusOK, response.Body)
+	}
+	if strings.Contains(response.Body.String(), "secret") {
+		t.Fatal("response contains provider API key")
+	}
+	if strings.Join(requests, ",") != "/items?tmdb=42,/items/7,/items/7/ratings?topicId=153" {
+		t.Fatalf("unexpected requests: %v", requests)
+	}
+	var result struct {
+		Comments []contentWarningComment `json:"comments"`
+	}
+	if err := json.NewDecoder(response.Body).Decode(&result); err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Comments) != 1 ||
+		result.Comments[0].Vote != "Yes" ||
+		result.Comments[0].TriggerDescription != "A dog is injured." ||
+		result.Comments[0].CueDescription != "During the final scene." {
+		t.Fatalf("unexpected comments: %+v", result.Comments)
 	}
 }
 

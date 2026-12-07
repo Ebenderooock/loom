@@ -26,10 +26,11 @@ next restart.
 
 ### Content warnings
 
-Administrators can configure a DoesTheDogDie.com API key in
-**Settings > Integrations > Connect**. The saved key is stored in the database
-and takes precedence over the optional `LOOM_DOESTHEDOGDIE_API_KEY` environment
-variable. Clearing the saved key restores the environment fallback; changes
+Administrators can configure a DoesTheDogDie.com API key by choosing
+**Add Connection > DoesTheDogDie** in **Settings > Integrations > Connect**.
+The key is stored with that connection and takes precedence over the optional
+`LOOM_DOESTHEDOGDIE_API_KEY` environment variable while the connection is
+enabled. Disabling or deleting it restores the environment fallback; changes
 apply without restarting. Environment changes require a restart. Protect the
 database and backups, and review the provider's [API terms](https://www.doesthedogdie.com/api/terms)
 before use. See [API documentation](api.md#content-warnings).

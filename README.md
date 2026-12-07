@@ -90,8 +90,9 @@ downloads or retry imports from download folders.
 ## Content warnings
 
 Movie and series details can show community-reported content warnings on
-request. An administrator can configure a DoesTheDogDie.com API key under
-**Settings > Integrations > Connect**. Review the provider's
+request. An administrator can configure a DoesTheDogDie.com API key through
+**Add Connection > DoesTheDogDie** in **Settings > Integrations > Connect**.
+Review the provider's
 [API terms](https://www.doesthedogdie.com/api/terms), including authorization
 and usage restrictions, before enabling the integration. Warnings can contain
 spoilers and may be incomplete.

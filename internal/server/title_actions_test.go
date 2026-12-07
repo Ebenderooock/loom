@@ -62,7 +62,7 @@ func titleActionFixture(t *testing.T, mediaType string) (*Server, string, string
 		s.seriesScannerSvc = scanner.NewSeriesScanner(s.seriesSvc, s.logger)
 	}
 	s.libStore = libraries.NewStore(s.db.DB())
-	s.connectSvc = connect.NewService(s.db.DB())
+	s.connectSvc = connect.NewService(s.db.DB(), s.db.Engine())
 	return s, root, path
 }
 
