@@ -70,6 +70,7 @@ it("shows voted topics as summaries and expands vote splits and comments on requ
   expect(screen.getByText(/not a guarantee of safety/)).toBeVisible();
 
   await user.click(topic);
+  expect(topic).toHaveAttribute("aria-expanded", "true");
   expect(screen.getByText("Yes: 3")).toBeVisible();
   expect(screen.getByText("No: 2")).toBeVisible();
   expect(
@@ -84,6 +85,46 @@ it("shows voted topics as summaries and expands vote splits and comments on requ
 
   await user.click(toggle);
   expect(screen.queryByText("A sensitive topic?")).not.toBeInTheDocument();
+});
+
+it("limits the initial chip list and lets users inspect and hide further topics", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockResolvedValue(
+      Response.json({
+        item: { id: 1, name: "Show" },
+        topics: Array.from({ length: 10 }, (_, index) => ({
+          topic_id: index,
+          topic_name: `Question ${index + 1}?`,
+          yes_sum: index === 9 ? 0 : 1,
+          no_sum: index === 9 ? 1 : 0,
+          num_comments: 0,
+        })),
+      }),
+    ),
+  );
+  render(<ContentWarnings mediaType="series" mediaId="show-1" />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Content warnings" }));
+  const showAll = await screen.findByRole("button", {
+    name: "Show all 10 topics",
+  });
+  expect(screen.getByRole("button", { name: "Question 8? Yes" })).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: "Question 9? Yes" }),
+  ).not.toBeInTheDocument();
+
+  await user.click(showAll);
+  const topic = screen.getByRole("button", { name: "Question 10? No" });
+  await user.click(topic);
+  expect(topic).toHaveAttribute("aria-expanded", "true");
+  expect(screen.getByText("No: 1")).toBeVisible();
+
+  await user.click(screen.getByRole("button", { name: "Show fewer" }));
+  expect(screen.queryByText("No: 1")).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Question 10? No" }),
+  ).not.toBeInTheDocument();
 });
 
 it("shows an empty state without implying the title is safe", async () => {
