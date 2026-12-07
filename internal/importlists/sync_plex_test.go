@@ -5,10 +5,12 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/ebenderooock/loom/internal/connect"
+	"github.com/ebenderooock/loom/internal/metadata/tmdb"
 	"github.com/ebenderooock/loom/internal/movies"
 )
 
@@ -119,6 +121,98 @@ func (s plexConnectionsStub) ListConnections(context.Context) ([]*connect.Connec
 type plexTransport func(*http.Request) (*http.Response, error)
 
 func (f plexTransport) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
+
+func TestPlexSyncEnrichesMissingIMDbID(t *testing.T) {
+	for _, mediaType := range []MediaType{MediaTypeMovie, MediaTypeSeries} {
+		for _, cached := range []bool{false, true} {
+			name := string(mediaType) + "/new"
+			if cached {
+				name = string(mediaType) + "/cached"
+			}
+			t.Run(name, func(t *testing.T) {
+				ctx := context.Background()
+				store := discoverStore(t)
+				list := &ImportList{Name: "Plex", ListType: ListTypePlexWatchlist, MediaType: mediaType,
+					Mode: ListModeDiscover, AccessToken: "token"}
+				if err := store.Create(ctx, list); err != nil {
+					t.Fatal(err)
+				}
+				if cached {
+					if err := store.UpsertItem(ctx, &ImportListItem{
+						ListID: list.ID, ExternalID: "/library/metadata/title", Title: "Title",
+						TMDbID: "42", MediaType: string(mediaType), Status: ItemStatusAdded,
+						PosterPath: "/cached.jpg", Genres: []string{"Drama"},
+					}); err != nil {
+						t.Fatal(err)
+					}
+				}
+				requests := 0
+				upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					requests++
+					path := "/movie/42"
+					if mediaType == MediaTypeSeries {
+						path = "/tv/42"
+					}
+					if r.URL.Path != path || r.URL.Query().Get("append_to_response") != "external_ids" {
+						t.Errorf("unexpected metadata request: %s", r.URL)
+					}
+					_, _ = io.WriteString(w, `{"id":42,"title":"Title","name":"Title","imdb_id":"tt123",
+						"external_ids":{"imdb_id":"tt123","tvdb_id":7},"poster_path":"/poster.jpg","genres":[{"id":18,"name":"Drama"}]}`)
+				}))
+				defer upstream.Close()
+				original := http.DefaultTransport
+				http.DefaultTransport = plexTransport(func(req *http.Request) (*http.Response, error) {
+					if req.URL.Host != "discover.provider.plex.tv" {
+						return original.RoundTrip(req)
+					}
+					kind := "movie"
+					if mediaType == MediaTypeSeries {
+						kind = "show"
+					}
+					body := `{"MediaContainer":{"totalSize":1,"Metadata":[{"key":"/library/metadata/title","title":"Title","type":"` + kind + `"}]}}`
+					if req.URL.Path == "/library/metadata/title" {
+						body = `{"MediaContainer":{"Metadata":[{"Guid":[{"id":"tmdb://42"}]}]}}`
+					}
+					return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
+				})
+				t.Cleanup(func() { http.DefaultTransport = original })
+				manager := NewSyncManager(store, nil)
+				manager.SetTMDBClient(tmdb.NewClient(tmdb.Config{APIKey: "test", BaseURL: upstream.URL}))
+				for range 2 {
+					if err := manager.SyncList(ctx, list); err != nil {
+						t.Fatal(err)
+					}
+					items, err := store.ListItems(ctx, list.ID)
+					if err != nil || len(items) != 1 || items[0].IMDbID != "tt123" || items[0].TMDbID != "42" || items[0].TVDbID != "7" {
+						t.Fatalf("cached external IDs = %+v, %v", items, err)
+					}
+					if cached && (items[0].Status != ItemStatusAdded || items[0].PosterPath != "/cached.jpg") {
+						t.Fatalf("resync changed status or cached artwork: %+v", items[0])
+					}
+				}
+				if requests != 1 {
+					t.Fatalf("external IDs should be cached, got %d TMDB requests", requests)
+				}
+				item, err := store.FindItemByExternalID(ctx, list.ID, "/library/metadata/title")
+				if err != nil || item == nil {
+					t.Fatalf("find cached item: %v", err)
+				}
+				item.IMDbID, item.TVDbID = "tt789", "99"
+				item.PosterPath = ""
+				if err := store.UpsertItem(ctx, item); err != nil {
+					t.Fatal(err)
+				}
+				if err := manager.SyncList(ctx, list); err != nil {
+					t.Fatal(err)
+				}
+				item, err = store.FindItemByExternalID(ctx, list.ID, item.ExternalID)
+				if err != nil || item == nil || item.IMDbID != "tt789" || item.TVDbID != "99" {
+					t.Fatalf("existing IDs overwritten by missing Plex IDs or TMDB enrichment: %+v, %v", item, err)
+				}
+			})
+		}
+	}
+}
 
 func TestPlexSyncUsesEnabledConnection(t *testing.T) {
 	ctx := context.Background()

@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Populate missing IMDb IDs in Import Lists from TMDB metadata, including
+  previously synced Plex items with cached artwork. Preserve resolved IDs on resync.
 - Preserve Plex Watchlist external IDs from RSS GUIDs and authenticated metadata,
   including TVDB IDs when adding movies to the library.
 - Update the indirect WebSocket dependency to address GO-2026-6278.

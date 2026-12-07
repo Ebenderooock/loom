@@ -237,11 +237,15 @@ func (m *SyncManager) SyncList(ctx context.Context, l *ImportList) error {
 
 		if existing != nil {
 			existing.Title = fi.Title
-			existing.IMDbID = fi.IMDbID
+			if fi.IMDbID != "" {
+				existing.IMDbID = fi.IMDbID
+			}
 			if fi.TMDbID != "" && fi.TMDbID != "0" {
 				existing.TMDbID = fi.TMDbID
 			}
-			existing.TVDbID = fi.TVDbID
+			if fi.TVDbID != "" {
+				existing.TVDbID = fi.TVDbID
+			}
 			existing.MediaType = fi.MediaType
 			if existing.PosterPath == "" {
 				existing.PosterPath = fi.PosterPath
@@ -297,7 +301,7 @@ func (m *SyncManager) SyncList(ctx context.Context, l *ImportList) error {
 	return nil
 }
 
-// enrichItem best-effort populates PosterPath/Overview/Genres from TMDB when
+// enrichItem best-effort populates external IDs and PosterPath/Overview/Genres from TMDB when
 // missing. Failures are logged and ignored so sync never breaks on metadata errors.
 func (m *SyncManager) enrichItem(ctx context.Context, item *ImportListItem, l *ImportList) {
 	if m.tmdbClient == nil {
@@ -314,7 +318,7 @@ func (m *SyncManager) enrichItem(ctx context.Context, item *ImportListItem, l *I
 	}
 	m.resolveMovieIdentity(ctx, item, mt)
 	// Fetch when any cacheable field is still missing.
-	if item.PosterPath != "" && len(item.Genres) > 0 {
+	if item.PosterPath != "" && len(item.Genres) > 0 && item.IMDbID != "" {
 		return
 	}
 	if item.TMDbID == "" || item.TMDbID == "0" {
@@ -339,6 +343,7 @@ func (m *SyncManager) enrichItem(ctx context.Context, item *ImportListItem, l *I
 			m.logger.Debug("import-lists: tmdb tv enrich failed", "title", item.Title, "error", err)
 			return
 		}
+		fillExternalIDs(item, meta.IMDBID, meta.TVDBID)
 		if item.PosterPath == "" {
 			item.PosterPath = meta.PosterPath
 		}
@@ -356,6 +361,7 @@ func (m *SyncManager) enrichItem(ctx context.Context, item *ImportListItem, l *I
 		m.logger.Debug("import-lists: tmdb movie enrich failed", "title", item.Title, "error", err)
 		return
 	}
+	fillExternalIDs(item, meta.IMDBID, meta.TVDBID)
 	if item.PosterPath == "" {
 		item.PosterPath = meta.PosterPath
 	}
@@ -364,6 +370,15 @@ func (m *SyncManager) enrichItem(ctx context.Context, item *ImportListItem, l *I
 	}
 	if len(item.Genres) == 0 {
 		item.Genres = meta.Genres
+	}
+}
+
+func fillExternalIDs(item *ImportListItem, imdbID, tvdbID *string) {
+	if item.IMDbID == "" && imdbID != nil {
+		item.IMDbID = *imdbID
+	}
+	if item.TVDbID == "" && tvdbID != nil {
+		item.TVDbID = *tvdbID
 	}
 }
 
