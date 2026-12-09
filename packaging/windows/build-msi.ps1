@@ -53,11 +53,15 @@ $ids = if ($Architecture -eq 'amd64') {
     @{
         UpgradeCode = 'd829dbd3-fb71-5284-9484-c044ee742770'
         ExecutableGuid = 'daafb1b8-d61d-58c1-9817-56c6b6a76136'
+        TrayGuid = 'da9b09e1-6349-50fc-990b-1a2f549516a8'
+        UserActionSuffix = 'X64'
     }
 } else {
     @{
         UpgradeCode = '96fef23a-2868-51b6-b366-b083e22a00cb'
         ExecutableGuid = 'e53a281c-4c66-52e6-a67e-87114e358f91'
+        TrayGuid = '9e973683-bb77-54c7-9163-59097085c9ee'
+        UserActionSuffix = 'A64'
     }
 }
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
@@ -88,7 +92,8 @@ try {
     foreach ($key in $ids.Keys) { $definitions += @('-d', "$key=$($ids[$key])") }
     $wixArch = if ($Architecture -eq 'amd64') { 'x64' } else { 'arm64' }
     & $wix.Source build -arch $wixArch -b $PSScriptRoot @definitions `
-        (Join-Path $PSScriptRoot 'loom.wxs') -o $output
+        -ext WixToolset.UI.wixext/5.0.2 -ext WixToolset.Util.wixext/5.0.2 `
+        (Join-Path $PSScriptRoot 'loom.wxs') (Join-Path $PSScriptRoot 'loom-ui.wxs') -o $output
     if ($LASTEXITCODE -ne 0) { throw "WiX build failed ($LASTEXITCODE)." }
     if (-not (Test-Path -LiteralPath $output -PathType Leaf)) { throw 'WiX did not produce the MSI.' }
 } finally {

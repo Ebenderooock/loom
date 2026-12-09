@@ -22,24 +22,46 @@ const (
 	readControl   = windows.OWNER_SECURITY_INFORMATION | windows.DACL_SECURITY_INFORMATION
 )
 
+// Defaults keep the descriptor unit fixtures independent of account lookup.
+var serviceSID = "S-1-5-19"
+
 func main() {
-	if len(os.Args) != 2 || (os.Args[1] != "initialize" && os.Args[1] != "verify" &&
+	if len(os.Args) != 7 || (os.Args[1] != "initialize" && os.Args[1] != "verify" &&
 		os.Args[1] != "preflight-new" && os.Args[1] != "preflight-existing") {
-		fmt.Fprintln(os.Stderr, "expected initialize, verify, preflight-new, or preflight-existing")
+		fmt.Fprintln(os.Stderr, "expected action, mode, account, download folder, library folder, approval")
 		os.Exit(1)
 	}
-	var err error
-	if strings.HasPrefix(os.Args[1], "preflight-") {
+	o := installOptions{os.Args[2], os.Args[3], os.Args[4], os.Args[5]}
+	err := o.validate()
+	if err == nil && o.mode != "tray" && os.Args[6] != "1" {
+		err = errors.New("explicit folder permission approval is required")
+	}
+	if err == nil && os.Args[1] == "preflight-existing" {
+		err = verifyInstallation(o)
+	}
+	if err == nil && strings.HasPrefix(os.Args[1], "preflight-") {
 		var parent string
 		parent, err = windows.KnownFolderPath(windows.FOLDERID_ProgramFiles, 0)
 		if err == nil {
 			err = preflightInstall(parent, os.Args[1] == "preflight-new")
 		}
-	} else {
+		if err == nil && o.mode != "tray" {
+			err = validateMediaLocations(o)
+		}
+	} else if err == nil && o.mode != "tray" {
+		serviceSID, err = resolveServiceSID(o)
+		if err == nil && os.Args[1] == "initialize" && o.mode == "newuser" {
+			err = denyInteractiveLogon(serviceSID)
+		}
 		var parent string
-		parent, err = windows.KnownFolderPath(windows.FOLDERID_ProgramData, 0)
+		if err == nil {
+			parent, err = windows.KnownFolderPath(windows.FOLDERID_ProgramData, 0)
+		}
 		if err == nil {
 			err = setup(parent, os.Args[1] == "initialize")
+		}
+		if err == nil {
+			err = prepareMedia(o, os.Args[1] == "initialize")
 		}
 	}
 	if err != nil {
@@ -53,14 +75,18 @@ func main() {
 func openParent(path string, initialize bool) ([]windows.Handle, error) {
 	volume := filepath.VolumeName(path)
 	if len(volume) != 2 || volume[1] != ':' || !filepath.IsAbs(path) ||
-		filepath.Clean(path) != path || len(path) <= 3 {
-		return nil, errors.New("ProgramData must be a canonical local path")
+		filepath.Clean(path) != path || len(path) < 3 {
+		return nil, errors.New("setup parent must be a canonical local path")
 	}
 	root, err := windows.UTF16PtrFromString(volume + `\`)
 	if err != nil {
 		return nil, err
 	}
-	h, err := windows.CreateFile(root, windows.READ_CONTROL|windows.FILE_READ_ATTRIBUTES|windows.FILE_GENERIC_EXECUTE,
+	access := uint32(windows.READ_CONTROL | windows.FILE_READ_ATTRIBUTES | windows.FILE_GENERIC_EXECUTE)
+	if initialize && len(path) == 3 {
+		access |= windows.FILE_GENERIC_WRITE
+	}
+	h, err := windows.CreateFile(root, access,
 		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING,
 		windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
 	if err != nil {
@@ -72,6 +98,9 @@ func openParent(path string, initialize bool) ([]windows.Handle, error) {
 		return nil, err
 	}
 	parts := strings.Split(path[3:], `\`)
+	if len(path) == 3 {
+		parts = nil
+	}
 	for i, part := range parts {
 		h, err = openRelative(h, part, true, false, initialize && i == len(parts)-1, nil)
 		if err != nil {
@@ -91,7 +120,7 @@ func openParent(path string, initialize bool) ([]windows.Handle, error) {
 	}
 	if !strings.EqualFold(windows.UTF16ToString(fs[:]), "NTFS") {
 		closeHandles(handles)
-		return nil, errors.New("ProgramData must reside on NTFS")
+		return nil, errors.New("setup parent must reside on NTFS")
 	}
 	return handles, nil
 }
@@ -173,7 +202,7 @@ func checkDescriptor(sd *windows.SECURITY_DESCRIPTOR, dir, allowServiceOwner boo
 	}
 	ownerSID := owner.String()
 	if ownerSID != "S-1-5-18" && ownerSID != "S-1-5-32-544" &&
-		(!allowServiceOwner || ownerSID != "S-1-5-19") {
+		(!allowServiceOwner || ownerSID != serviceSID) {
 		return errors.New("untrusted object owner")
 	}
 	control, _, err := sd.Control()
@@ -181,10 +210,20 @@ func checkDescriptor(sd *windows.SECURITY_DESCRIPTOR, dir, allowServiceOwner boo
 		return errors.New("directory DACL is not protected")
 	}
 	acl, _, err := sd.DACL()
-	if err != nil || acl == nil || acl.AceCount != 3 {
+	if err != nil || acl == nil {
 		return errors.New("unexpected object DACL")
 	}
-	expected := map[string]uint32{"S-1-5-18": fullAccess, "S-1-5-32-544": fullAccess, "S-1-5-19": serviceRights}
+	trustee := serviceSID
+	if serviceRights == readExecute {
+		trustee = "S-1-5-11" // Authenticated Users: tray users and service logons.
+	}
+	expected := map[string]uint32{"S-1-5-18": fullAccess, "S-1-5-32-544": fullAccess}
+	if _, privileged := expected[trustee]; !privileged {
+		expected[trustee] = serviceRights
+	}
+	if int(acl.AceCount) != len(expected) {
+		return errors.New("unexpected object DACL")
+	}
 	for i := uint32(0); i < uint32(acl.AceCount); i++ {
 		var ace *windows.ACCESS_ALLOWED_ACE
 		if err := windows.GetAce(acl, i, &ace); err != nil {
@@ -319,11 +358,11 @@ func setup(parent string, initialize bool) error {
 		return err
 	}
 	defer func() { closeHandles(handles) }()
-	dirSD, err := windows.SecurityDescriptorFromString(directorySDDL)
+	dirSD, err := windows.SecurityDescriptorFromString(managedSDDL(true))
 	if err != nil {
 		return err
 	}
-	fileSD, err := windows.SecurityDescriptorFromString(fileSDDL)
+	fileSD, err := windows.SecurityDescriptorFromString(managedSDDL(false))
 	if err != nil {
 		return err
 	}

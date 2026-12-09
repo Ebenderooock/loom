@@ -72,18 +72,6 @@ func cmdTray(ctx context.Context, args []string) (retErr error) {
 	if err != nil {
 		return fmt.Errorf("locate per-user data: %w", err)
 	}
-	configPath, logPath, err := prepareTrayConfig(filepath.Join(root, "Loom"))
-	if err != nil {
-		return err
-	}
-	cfg, err := config.Load(configPath)
-	if err != nil {
-		return fmt.Errorf("load tray configuration: %w", err)
-	}
-	baseURL, err := trayHTTPURL(cfg.HTTP.Addr, cfg.HTTP.URLBase)
-	if err != nil {
-		return err
-	}
 	name, err := windows.UTF16PtrFromString(`Local\` + class)
 	if err != nil {
 		return err
@@ -96,10 +84,22 @@ func cmdTray(ctx context.Context, args []string) (retErr error) {
 		if *noOpen {
 			return nil
 		}
-		return openTrayTarget(baseURL)
+		return postTrayAction(class, trayOpenMessage)
 	}
 	if err != nil {
 		return fmt.Errorf("create tray instance lock: %w", err)
+	}
+	configPath, logPath, err := prepareTrayConfig(filepath.Join(root, "Loom"))
+	if err != nil {
+		return err
+	}
+	cfg, err := config.Load(configPath)
+	if err != nil {
+		return fmt.Errorf("load tray configuration: %w", err)
+	}
+	baseURL, err := trayHTTPURL(cfg.HTTP.Addr, cfg.HTTP.URLBase)
+	if err != nil {
+		return err
 	}
 
 	hideOwnTrayConsole()

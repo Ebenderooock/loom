@@ -39,6 +39,63 @@ func TestManagedDescriptorPolicy(t *testing.T) {
 	}
 }
 
+func TestSelectedIdentityDescriptors(t *testing.T) {
+	saved := serviceSID
+	defer func() { serviceSID = saved }()
+	for _, sid := range []string{
+		"S-1-5-18", "S-1-5-19",
+		"S-1-5-80-123-456-789-123-456", // virtual service SID shape
+		"S-1-5-21-123-456-789-1001",    // real user SID shape
+	} {
+		serviceSID = sid
+		for _, dir := range []bool{false, true} {
+			sd, err := windows.SecurityDescriptorFromString(managedSDDL(dir))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := checkDescriptor(sd, dir, !dir, modifyAccess); err != nil {
+				t.Errorf("selected SID %s directory=%v: %v", sid, dir, err)
+			}
+			if sid != "S-1-5-19" {
+				other, err := windows.SecurityDescriptorFromString(directorySDDL)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if checkDescriptor(other, true, false, modifyAccess) == nil {
+					t.Errorf("accepted LocalService ACL for selected SID %s", sid)
+				}
+			}
+		}
+	}
+	sd, err := windows.SecurityDescriptorFromString("O:SYG:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;AU)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := checkDescriptor(sd, true, false, readExecute); err != nil {
+		t.Fatalf("shared read-only executable policy: %v", err)
+	}
+}
+
+func TestMediaLocationScope(t *testing.T) {
+	for _, folder := range []*windows.KNOWNFOLDERID{
+		windows.FOLDERID_Windows, windows.FOLDERID_ProgramFiles,
+		windows.FOLDERID_ProgramData, windows.FOLDERID_UserProfiles,
+	} {
+		root, err := windows.KnownFolderPath(folder, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, path := range []string{root, filepath.Join(root, "LoomMedia")} {
+			if validateMediaLocations(installOptions{download: path, library: `C:\LoomLibrary`}) == nil {
+				t.Errorf("accepted protected media location %s", path)
+			}
+		}
+	}
+	if validateMediaLocations(installOptions{download: `C:\LoomMedia`, library: `C:\LoomMedia\Library`}) == nil {
+		t.Fatal("accepted overlapping media folders")
+	}
+}
+
 func TestInstallationAncestorDescriptorPolicy(t *testing.T) {
 	for _, tc := range []struct {
 		name  string

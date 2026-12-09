@@ -22,8 +22,8 @@ installing another. They do not enable release publication or automatic updates.
 **Do not publish this MSI until native Windows acceptance is complete.** On a
 supported x64 or ARM64 Windows machine, select the matching MSI, authenticate
 the release asset, and install it as an administrator. Windows Installer
-provides Install, Repair and Uninstall. The service runs as LocalService and
-starts automatically; MSI uses ordinary automatic startup, not the ZIP
+provides Install, Repair and Uninstall. Choose a service identity or tray mode
+in the native setup dialogs. Services start automatically; MSI uses ordinary automatic startup, not the ZIP
 installer's delayed startup and configured recovery actions. SCM Running is
 not readiness: retry `& "$env:ProgramFiles\Loom\loom.exe" healthcheck` and inspect
 the log. No firewall rule or automatic updater is installed.
@@ -34,8 +34,71 @@ all of `%ProgramData%\Loom`. Initial installation **refuses any existing
 `%ProgramData%\Loom`**, including data preserved by an earlier uninstall. It
 does not replace or migrate existing YAML. The initial YAML uses paths relative
 to its config-directory working directory and listens on loopback. MSI
-installation ACLs protect the binary directory and grant LocalService Modify
-on the ProgramData directories.
+installation ACLs protect the binary directory and grant only the selected
+service identity (plus SYSTEM and administrators) access to ProgramData.
+Tray mode does not create ProgramData or a service.
+
+### MSI account and media-folder choices
+
+| Choice | Identity and trade-off |
+|---|---|
+| Dedicated virtual service account (default) | `NT SERVICE\Loom`; passwordless, isolated from other LocalService services |
+| LocalService | `NT AUTHORITY\LocalService`; low privilege but shared with other services |
+| LocalSystem (advanced) | Full machine privileges; requires explicitly accepting the excessive-privilege warning |
+| New local user (advanced) | Non-admin local user; service logon granted, local and remote interactive logon denied |
+| Existing user (advanced) | Qualified local/domain user; only service logon is granted; password, membership and interactive rights are not changed |
+| System tray | Signed-in user's access; no service or machine application data; see below |
+
+For real users, enter domain (`.` for local), username and a masked password in
+setup. Passwords are secure/hidden MSI properties consumed by native
+`ServiceInstall` and WiX `util.User` actions, not helper arguments or setup files.
+Do **not** put a password on an `msiexec` command line, in a transform, log,
+answer file or script. Unsupported/invalid credentials fail; there is no
+fallback to another identity. Domain and credential-policy behavior still
+requires native acceptance. New local users remain after uninstall so retained
+data keeps its identity; administrators must explicitly retire unused accounts.
+Account rotation after installation is an explicit administrative operation,
+not an automatic updater feature.
+
+For each service install, select **two separate dedicated local NTFS folders**:
+one for downloads and one for the library (for example `C:\Media\Downloads` and
+`C:\Media\Movies`). **Existing folders are supported without manual ACL grants**,
+including with a newly created service user. Explicit consent covers both roots
+and their contents, including protected child folders. A missing final folder
+can also be created; its parent must already exist.
+
+Setup opens both complete trees handle-relatively without following links and
+keeps every object pinned. It preserves ownership, group, ACL protection and
+all existing ACEs, adding only Modify for the chosen identity. Directory grants
+are inheritable for future children; existing descendants each receive their
+own handle-only, nonpropagating `NtSetSecurityObject` DACL update. No elevated
+recursive path-based permission propagation is used. Reparse points, hardlinks,
+unexpected tree changes, non-NTFS objects, and unsupported/deny ACLs are refused,
+not bypassed. The safety scan is bounded to 100,000 total objects across the
+two roots. **Close media writers/download clients and ACL editors first**.
+
+Repair/upgrades inspect the approved trees read-only and refuse missing
+permissions instead of silently re-granting them. If a grant fails midway,
+setup attempts handle-only rollback of its changes; concurrent ACL edits or a
+rollback failure require administrator review of the approved folders. Later
+installer/application failures can retain previously approved grants. Uninstall
+keeps media, permissions and data, including after failed initialization.
+
+Drive roots, network shares, user profiles (including descendants), Windows,
+Program Files, ProgramData, short-name aliases, overlapping folder choices,
+and paths containing reparse points are refused. Setup never grants access
+across a whole drive or profile. These choices approve folder access, not
+automatic library creation: configure the same paths in Loom's first-run UI
+and your download client. Tray mode uses the signed-in user's existing access
+and skips all privileged folder provisioning.
+
+For noninteractive tests with passwordless service identities, pass
+`LOOM_MODE=virtual|localservice|localsystem`, `LOOM_DOWNLOAD`, `LOOM_LIBRARY`
+and `LOOM_FOLDER_APPROVAL=1`; LocalSystem additionally requires
+`LOOM_SYSTEM_APPROVAL=1`. For tray use only `LOOM_MODE=tray`.
+For advanced real-user installations, use the interactive credential dialog
+(or a trusted in-memory MSI API caller), never command-line credentials.
+No install-mode parameters were added to `build-msi.ps1`.
 
 The embedded native setup helper creates a new ProgramData root and initial
 configuration exclusively with handle-relative, no-reparse operations and
@@ -43,7 +106,7 @@ protected ACLs. It rejects pre-existing roots instead of adopting them. Repair
 and upgrade perform read-only checks of the root, config/data/log directories,
 and YAML file: reparse points, unexpected owners/ACLs, and hardlinked YAML
 are refused. After verification, MSI does not write or change ACLs inside
-ProgramData; the running service accesses its own data as LocalService.
+ProgramData; the running service accesses its own data as its selected identity.
 Before modifying binaries, the helper also rejects unsafe Program Files
 ancestors and verifies the managed binary directory and executable on repair
 and upgrade.
@@ -58,8 +121,15 @@ place. Stop and back up the service, use its original uninstall procedure,
 and retain its ProgramData separately. This installer cannot automatically
 adopt or restore that data; migration requires a separately reviewed
 administrative procedure. Candidate recovery must finish before its removal;
-follow the candidate recovery instructions below. Custom service accounts or
-command lines are not supported. MSI and ZIP script installers must not
+follow the candidate recovery instructions below. The selected nonsecret mode, identity and approved folder paths are saved in
+HKLM for repair/upgrades. The native helper checks these against the live SCM
+service account and exact command before maintenance; it does not force the
+account back to LocalService. In-place account/mode/folder changes and external
+command changes are refused. To change choices, uninstall first, back up and
+set aside retained data, then reinstall explicitly; no automatic migration or
+data adoption is performed. Earlier LocalService-only MSIs without this
+versioned state must use their original uninstaller before a fresh install.
+MSI and ZIP script installers must not
 manage the same installation. Changing MSI architecture requires uninstalling
 the old MSI and separately preserving its data; a fresh installation refuses
 the retained root. Downgrades and installing a
@@ -76,6 +146,8 @@ build the embedded setup helper:
 ```powershell
 dotnet tool install wix --version 5.0.2 --tool-path "$PWD\.wix-tools"
 $env:PATH = "$PWD\.wix-tools;$env:PATH"
+wix extension add -g WixToolset.UI.wixext/5.0.2
+wix extension add -g WixToolset.Util.wixext/5.0.2
 & .\packaging\windows\build-msi.ps1 `
   -BinaryPath C:\staging\loom.exe -Architecture amd64 `
   -ReleaseTag v1.2.3-pre.4 -MsiVersion 1.2.304 `
@@ -96,8 +168,46 @@ release publication are independent of this unsigned source build.
 The Windows CI job is configured to build both MSI architectures using test
 binaries and exercise the x64 lifecycle on an ephemeral runner; its artifacts
 are not release assets. ARM64 runtime, reboot behavior, localized systems, real release
-signatures, malicious-path races and recovery from interrupted initialization
+signatures, real-user credential and domain policy, dialog accessibility,
+malicious-path races and recovery from interrupted initialization
 require separate native acceptance.
+
+## System tray mode
+
+Select system tray mode during MSI installation, then launch **Loom** from the
+Start menu as your normal Windows user. Do not select **Run as administrator**.
+Tray mode does not install a service or create a machine-wide account, and
+refuses to start alongside an installed Loom service. It inherits your user's
+file and network-share access, rather than granting a service identity access to
+your personal folders.
+
+The app creates its own configuration and database under
+`%LOCALAPPDATA%\Loom\config` and `%LOCALAPPDATA%\Loom\data`; logs are under
+`%LOCALAPPDATA%\Loom\logs`. It never adopts the service's ProgramData database
+automatically. Launching the app opens its browser interface after readiness.
+The tray menu provides **Open Loom**, **Open logs folder**, **Start with
+Windows**, and **Quit Loom**. Starting with Windows is an explicit per-user
+opt-in; it does not install a privileged task or store a password. Quit stops
+the server with the same graceful shutdown as console mode. The app runs only
+while that user remains signed in; logoff and shutdown can impose a shorter
+cleanup timeout.
+
+Equivalent commands are:
+
+```powershell
+& "$env:ProgramFiles\Loom\loom.exe" tray
+& "$env:ProgramFiles\Loom\loom.exe" tray --enable-startup
+& "$env:ProgramFiles\Loom\loom.exe" tray --disable-startup
+& "$env:ProgramFiles\Loom\loom.exe" tray --quit
+```
+
+`--enable-startup` and `--disable-startup` change only the current user's
+startup setting and then exit. A second ordinary launch opens the existing
+instance instead of starting another server. Uninstalling the machine-wide
+MSI does not remove another user's private data or startup preferences; turn
+off **Start with Windows** in each user's tray menu before uninstalling.
+Native desktop interaction, Explorer restart, sign-in/sign-out and ARM64
+execution require Windows acceptance in addition to compilation.
 
 ## ZIP download and install
 
@@ -134,7 +244,7 @@ is created. ZIP startup is automatic (delayed) after reboot. The ZIP installer r
 `version` to check loader/architecture compatibility before stopping an old
 service. It does not authenticate arbitrary input binaries: verify downloads.
 
-## Identity, storage and access
+## Identity, storage and access (ZIP installer)
 
 | Item | Installed location |
 |---|---|

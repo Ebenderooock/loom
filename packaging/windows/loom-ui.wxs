@@ -1,0 +1,156 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Fragment>
+    <!-- Standard native MSI controls: keyboard navigation, system colors and
+         masked password edits. No web view, elevated launch or finish action. -->
+    <UI Id="LoomSetupUI">
+      <UIRef Id="WixUI_Common" />
+      <TextStyle Id="LoomBody" FaceName="Segoe UI" Size="9" />
+      <TextStyle Id="LoomHeading" FaceName="Segoe UI" Size="12" Bold="yes" />
+      <Property Id="DefaultUIFont" Value="LoomBody" />
+      <Property Id="LOOM_MAINTENANCE" Value="repair" />
+      <DialogRef Id="ErrorDlg" />
+      <DialogRef Id="FatalError" />
+      <DialogRef Id="UserExit" />
+      <DialogRef Id="ExitDialog" />
+      <DialogRef Id="FilesInUse" />
+      <DialogRef Id="MsiRMFilesInUse" />
+      <DialogRef Id="ProgressDlg" />
+      <DialogRef Id="CancelDlg" />
+
+      <Dialog Id="LoomModeDlg" Width="370" Height="270" Title="Loom setup">
+        <Control Id="Title" Type="Text" X="16" Y="15" Width="338" Height="24" Text="{\LoomHeading}How should Loom run?" />
+        <Control Id="Description" Type="Text" X="16" Y="45" Width="338" Height="40"
+                 Text="Service modes run without signing in. Tray mode runs only for the signed-in user and uses that user's folder access." />
+        <Control Id="Modes" Type="RadioButtonGroup" X="16" Y="88" Width="338" Height="124" Property="LOOM_MODE">
+          <RadioButtonGroup Property="LOOM_MODE">
+            <RadioButton Value="virtual" X="0" Y="0" Width="330" Height="17" Text="Dedicated virtual service account (recommended, no password)" />
+            <RadioButton Value="localservice" X="0" Y="20" Width="330" Height="17" Text="LocalService (shared low-privilege service identity)" />
+            <RadioButton Value="localsystem" X="0" Y="40" Width="330" Height="17" Text="LocalSystem (advanced: excessive machine privileges)" />
+            <RadioButton Value="newuser" X="0" Y="60" Width="330" Height="17" Text="New non-admin local service user (advanced)" />
+            <RadioButton Value="existinguser" X="0" Y="80" Width="330" Height="17" Text="Existing local or domain user (advanced)" />
+            <RadioButton Value="tray" X="0" Y="100" Width="330" Height="17" Text="System tray (no service, per-user data on first launch)" />
+          </RadioButtonGroup>
+        </Control>
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="Next">
+          <Publish Property="LOOM_DOMAIN" Value="." Condition="LOOM_MODE = &quot;newuser&quot;" />
+          <Publish Event="NewDialog" Value="LoomAccountDlg" Condition="LOOM_MODE &lt;&gt; &quot;tray&quot;" />
+          <Publish Event="NewDialog" Value="LoomReadyDlg" Condition="LOOM_MODE = &quot;tray&quot;" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="300" Y="243" Width="56" Height="17" Cancel="yes" Text="Cancel">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+      </Dialog>
+      <Dialog Id="LoomMaintenanceDlg" Width="370" Height="270" Title="Maintain Loom">
+        <Control Id="Title" Type="Text" X="16" Y="15" Width="338" Height="24" Text="{\LoomHeading}Repair or remove Loom" />
+        <Control Id="Guide" Type="Text" X="16" Y="50" Width="338" Height="74"
+                 Text="Current mode: [LOOM_MODE]. Repair preserves the selected account and folders. To change them, uninstall first, back up and set aside retained service data, then install again. Removal keeps your media, application data and local service user." />
+        <Control Id="Choice" Type="RadioButtonGroup" X="16" Y="135" Width="338" Height="52" Property="LOOM_MAINTENANCE">
+          <RadioButtonGroup Property="LOOM_MAINTENANCE">
+            <RadioButton Value="repair" X="0" Y="0" Width="330" Height="18" Text="Repair the existing installation" />
+            <RadioButton Value="remove" X="0" Y="28" Width="330" Height="18" Text="Remove Loom (preserve data)" />
+          </RadioButtonGroup>
+        </Control>
+        <Control Id="Apply" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" ElevationShield="yes" Text="Apply">
+          <Publish Property="REINSTALL" Value="ALL" Condition="LOOM_MAINTENANCE = &quot;repair&quot;" />
+          <Publish Property="REINSTALLMODE" Value="omus" Condition="LOOM_MAINTENANCE = &quot;repair&quot;" />
+          <Publish Property="REMOVE" Value="ALL" Condition="LOOM_MAINTENANCE = &quot;remove&quot;" />
+          <Publish Event="EndDialog" Value="Return" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="300" Y="243" Width="56" Height="17" Cancel="yes" Text="Cancel">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+      </Dialog>
+
+      <Dialog Id="LoomAccountDlg" Width="370" Height="270" Title="Loom service identity">
+        <Control Id="Title" Type="Text" X="16" Y="15" Width="338" Height="24" Text="{\LoomHeading}Service account" />
+        <Control Id="Guide" Type="Text" X="16" Y="45" Width="338" Height="55"
+                 Text="Virtual: NT SERVICE\Loom. LocalService: NT AUTHORITY\LocalService. Neither needs a password. For advanced real users, enter a domain (. for local), username and password. New users must be local and cannot sign in interactively." />
+        <Control Id="DomainLabel" Type="Text" X="16" Y="106" Width="72" Height="17" Text="Domain" />
+        <Control Id="Domain" Type="Edit" X="96" Y="103" Width="240" Height="18" Property="LOOM_DOMAIN"
+                 DisableCondition="LOOM_MODE &lt;&gt; &quot;existinguser&quot;" />
+        <Control Id="UserLabel" Type="Text" X="16" Y="133" Width="72" Height="17" Text="Username" />
+        <Control Id="User" Type="Edit" X="96" Y="130" Width="240" Height="18" Property="LOOM_USER"
+                 DisableCondition="LOOM_MODE &lt;&gt; &quot;newuser&quot; AND LOOM_MODE &lt;&gt; &quot;existinguser&quot;" />
+        <Control Id="PasswordLabel" Type="Text" X="16" Y="160" Width="72" Height="17" Text="Password" />
+        <Control Id="Password" Type="Edit" X="96" Y="157" Width="240" Height="18" Property="LOOM_PASSWORD" Password="yes"
+                 DisableCondition="LOOM_MODE &lt;&gt; &quot;newuser&quot; AND LOOM_MODE &lt;&gt; &quot;existinguser&quot;" />
+        <Control Id="SystemWarning" Type="CheckBox" X="16" Y="187" Width="338" Height="36"
+                 Property="LOOM_SYSTEM_APPROVAL" CheckBoxValue="1"
+                 Text="I accept that LocalSystem gives Loom full machine privileges. Use only if required."
+                 HideCondition="LOOM_MODE &lt;&gt; &quot;localsystem&quot;"
+                 ShowCondition="LOOM_MODE = &quot;localsystem&quot;" />
+        <Control Id="Back" Type="PushButton" X="172" Y="243" Width="56" Height="17" Text="Back">
+          <Publish Event="NewDialog" Value="LoomModeDlg" />
+        </Control>
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="Next">
+          <Publish Event="NewDialog" Value="LoomDownloadDlg"
+                   Condition="(LOOM_MODE &lt;&gt; &quot;localsystem&quot; OR LOOM_SYSTEM_APPROVAL = &quot;1&quot;) AND ((LOOM_MODE &lt;&gt; &quot;newuser&quot; AND LOOM_MODE &lt;&gt; &quot;existinguser&quot;) OR (LOOM_USER AND LOOM_DOMAIN AND LOOM_PASSWORD))" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="300" Y="243" Width="56" Height="17" Cancel="yes" Text="Cancel">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+      </Dialog>
+
+      <Dialog Id="LoomDownloadDlg" Width="370" Height="270" Title="Loom download access">
+        <Control Id="Title" Type="Text" X="16" Y="15" Width="338" Height="24" Text="{\LoomHeading}Download folder" />
+        <Control Id="Guide" Type="Text" X="16" Y="48" Width="338" Height="98"
+                 Text="Enter a dedicated local NTFS download folder, such as C:\Media\Downloads. Setup can use an existing folder or create a missing final folder. After your approval it grants the selected identity Modify on this folder and every safe existing child. Other permissions and ownership are preserved. Close download clients and media writers before continuing." />
+        <Control Id="Label" Type="Text" X="16" Y="155" Width="338" Height="17" Text="Download folder (absolute path)" />
+        <Control Id="Folder" Type="Edit" X="16" Y="177" Width="338" Height="20" Property="LOOM_DOWNLOAD" />
+        <Control Id="Back" Type="PushButton" X="172" Y="243" Width="56" Height="17" Text="Back">
+          <Publish Event="NewDialog" Value="LoomAccountDlg" />
+        </Control>
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="Next">
+          <Publish Event="NewDialog" Value="LoomLibraryDlg" Condition="LOOM_DOWNLOAD" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="300" Y="243" Width="56" Height="17" Cancel="yes" Text="Cancel">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+      </Dialog>
+      <Dialog Id="LoomLibraryDlg" Width="370" Height="270" Title="Loom library access">
+        <Control Id="Title" Type="Text" X="16" Y="15" Width="338" Height="24" Text="{\LoomHeading}Library folder" />
+        <Control Id="Guide" Type="Text" X="16" Y="48" Width="338" Height="84"
+                 Text="Choose a separate dedicated local NTFS library folder, such as C:\Media\Movies. Your approval includes files and protected child folders. Setup checks and pins every object, then grants access only through those handles. Linked files/folders, unsafe paths and complex deny ACLs are refused. No drive-wide or profile-wide permissions are changed." />
+        <Control Id="Label" Type="Text" X="16" Y="140" Width="338" Height="17" Text="Library folder (absolute path)" />
+        <Control Id="Folder" Type="Edit" X="16" Y="161" Width="338" Height="20" Property="LOOM_LIBRARY" />
+        <Control Id="Approval" Type="CheckBox" X="16" Y="191" Width="338" Height="37"
+                 Property="LOOM_FOLDER_APPROVAL" CheckBoxValue="1"
+                 Text="I approve Modify access on these two folders AND their contents, including protected child folders. I will configure the same paths in Loom and my download client." />
+        <Control Id="Back" Type="PushButton" X="172" Y="243" Width="56" Height="17" Text="Back">
+          <Publish Event="NewDialog" Value="LoomDownloadDlg" />
+        </Control>
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="Next">
+          <Publish Event="NewDialog" Value="LoomReadyDlg" Condition="LOOM_LIBRARY AND LOOM_FOLDER_APPROVAL = &quot;1&quot;" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="300" Y="243" Width="56" Height="17" Cancel="yes" Text="Cancel">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+      </Dialog>
+      <Dialog Id="LoomReadyDlg" Width="370" Height="270" Title="Install Loom">
+        <Control Id="Title" Type="Text" X="16" Y="15" Width="338" Height="24" Text="{\LoomHeading}Ready to install Loom" />
+        <Control Id="Summary" Type="Text" X="16" Y="50" Width="338" Height="150"
+                 Text="Selected mode: [LOOM_MODE]&#13;&#10;&#13;&#10;Service modes start automatically and use ProgramData\Loom.&#13;&#10;&#13;&#10;Tray mode installs only the executable and Start Menu shortcut. Launch Loom from Start after setup, without elevation. It creates LOCALAPPDATA\Loom on first launch and offers per-user startup itself.&#13;&#10;&#13;&#10;No automatic updater is installed. Uninstall preserves data and any newly created local user." />
+        <Control Id="Back" Type="PushButton" X="172" Y="243" Width="56" Height="17" Text="Back">
+          <Publish Event="NewDialog" Value="LoomModeDlg" Condition="LOOM_MODE = &quot;tray&quot;" />
+          <Publish Event="NewDialog" Value="LoomLibraryDlg" Condition="LOOM_MODE &lt;&gt; &quot;tray&quot;" />
+        </Control>
+        <Control Id="Install" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" ElevationShield="yes" Text="Install">
+          <Publish Property="LOOM_DOWNLOAD" Value="{}" Condition="LOOM_MODE = &quot;tray&quot;" />
+          <Publish Property="LOOM_LIBRARY" Value="{}" Condition="LOOM_MODE = &quot;tray&quot;" />
+          <Publish Event="EndDialog" Value="Return" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="300" Y="243" Width="56" Height="17" Cancel="yes" Text="Cancel">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+      </Dialog>
+      <InstallUISequence>
+        <Show Dialog="LoomModeDlg" Before="ProgressDlg" Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED" />
+        <Show Dialog="LoomMaintenanceDlg" Before="ProgressDlg" Condition="Installed" />
+        <Show Dialog="ProgressDlg" Before="ExecuteAction" />
+        <Show Dialog="ExitDialog" OnExit="success" />
+        <Show Dialog="FatalError" OnExit="error" />
+        <Show Dialog="UserExit" OnExit="cancel" />
+      </InstallUISequence>
+    </UI>
+  </Fragment>
+</Wix>

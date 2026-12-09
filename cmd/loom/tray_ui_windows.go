@@ -24,8 +24,9 @@ var (
 )
 
 const (
-	trayCallback = 0x8001
-	trayWMClose  = 0x0010
+	trayCallback    = 0x8001
+	trayWMClose     = 0x0010
+	trayOpenMessage = 0x8002
 )
 
 type trayWindowClass struct {
@@ -95,13 +96,17 @@ func openTrayTarget(target string) error {
 }
 
 func stopTrayWindow(class string) error {
+	return postTrayAction(class, trayWMClose)
+}
+
+func postTrayAction(class string, message uintptr) error {
 	window, _, _ := trayUser32.NewProc("FindWindowW").Call(uintptr(unsafe.Pointer(trayWide(class))), 0)
 	if window == 0 {
-		return fmt.Errorf("no Loom tray instance is running for this user")
+		return fmt.Errorf("no Loom tray window is available for this user; if it is starting or stopping, try again shortly")
 	}
-	result, _, err := trayPostMessage.Call(window, trayWMClose, 0, 0)
+	result, _, err := trayPostMessage.Call(window, message, 0, 0)
 	if result == 0 {
-		return fmt.Errorf("stop tray instance: %w", err)
+		return fmt.Errorf("send tray action: %w", err)
 	}
 	return nil
 }
@@ -151,6 +156,11 @@ func runTrayWindow(ctx context.Context, className, baseURL, logDir string, finis
 	}
 	procedure := syscall.NewCallback(func(hwnd uintptr, message uint32, wparam, lparam uintptr) uintptr {
 		switch message {
+		case trayOpenMessage:
+			if err := openTrayTarget(baseURL); err != nil {
+				showTrayError(err)
+			}
+			return 0
 		case uint32(restart):
 			if err := addIcon(); err != nil {
 				showTrayError(err)
