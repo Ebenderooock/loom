@@ -146,10 +146,10 @@
       <InstallUISequence>
         <Show Dialog="LoomModeDlg" Before="ProgressDlg" Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED" />
         <Show Dialog="LoomMaintenanceDlg" Before="ProgressDlg" Condition="Installed" />
-        <Show Dialog="ProgressDlg" Before="ExecuteAction" />
-        <Show Dialog="ExitDialog" OnExit="success" />
-        <Show Dialog="FatalError" OnExit="error" />
-        <Show Dialog="UserExit" OnExit="cancel" />
+        <Show Dialog="override ProgressDlg" Before="ExecuteAction" />
+        <Show Dialog="override ExitDialog" OnExit="success" />
+        <Show Dialog="override FatalError" OnExit="error" />
+        <Show Dialog="override UserExit" OnExit="cancel" />
       </InstallUISequence>
     </UI>
   </Fragment>

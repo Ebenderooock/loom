@@ -135,7 +135,7 @@ class WindowsMsiAuthoringTests(unittest.TestCase):
         edit = ui.find(".//w:Control[@Property='LOOM_PASSWORD']", NS)
         self.assertEqual(edit.attrib["Password"], "yes")
         native_scheduler = self.root.find(
-            ".//w:InstallExecuteSequence/w:Custom[@Action='Wix4ConfigureUsers_$(UserActionSuffix)']", NS
+            ".//w:InstallExecuteSequence/w:Custom[@Action='override Wix4ConfigureUsers_$(UserActionSuffix)']", NS
         )
         self.assertIn("NOT LOOM_SAVED_MODE", native_scheduler.attrib["Condition"])
 

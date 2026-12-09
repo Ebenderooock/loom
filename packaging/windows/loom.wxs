@@ -98,7 +98,7 @@
       <!-- Override Util's overridable scheduler, not its credential handling.
            Never recreate/reset users or revoke rights on repair/upgrade/remove.
            Component conditions alone do not suppress a REINSTALL=ALL action. -->
-      <Custom Action="Wix4ConfigureUsers_$(UserActionSuffix)" Before="InstallFiles"
+      <Custom Action="override Wix4ConfigureUsers_$(UserActionSuffix)" Before="InstallFiles"
               Condition="NOT LOOM_SAVED_MODE AND NOT (REMOVE ~= &quot;ALL&quot;)" />
       <Custom Action="RejectOptions" Before="InstallInitialize"
               Condition="(LOOM_MODE &lt;&gt; &quot;virtual&quot; AND LOOM_MODE &lt;&gt; &quot;localservice&quot; AND LOOM_MODE &lt;&gt; &quot;localsystem&quot; AND LOOM_MODE &lt;&gt; &quot;newuser&quot; AND LOOM_MODE &lt;&gt; &quot;existinguser&quot; AND LOOM_MODE &lt;&gt; &quot;tray&quot;) OR (LOOM_MODE = &quot;localsystem&quot; AND LOOM_SYSTEM_APPROVAL &lt;&gt; &quot;1&quot;) OR (LOOM_MODE &lt;&gt; &quot;tray&quot; AND (NOT LOOM_DOWNLOAD OR NOT LOOM_LIBRARY OR LOOM_FOLDER_APPROVAL &lt;&gt; &quot;1&quot;)) OR (NOT Installed AND NOT WIX_UPGRADE_DETECTED AND (LOOM_MODE = &quot;newuser&quot; OR LOOM_MODE = &quot;existinguser&quot;) AND NOT LOOM_PASSWORD) OR ((Installed OR WIX_UPGRADE_DETECTED) AND NOT LOOM_SAVED_MODE) OR (LOOM_SAVED_MODE AND (LOOM_MODE &lt;&gt; LOOM_SAVED_MODE OR LOOM_ACCOUNT &lt;&gt; LOOM_SAVED_ACCOUNT OR LOOM_DOWNLOAD &lt;&gt; LOOM_SAVED_DOWNLOAD OR LOOM_LIBRARY &lt;&gt; LOOM_SAVED_LIBRARY))" />
