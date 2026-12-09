@@ -39,21 +39,34 @@ jobs:
           node-version: "22"
           cache: pnpm
           cache-dependency-path: web/pnpm-lock.yaml
-      - name: Build embedded web application
-        working-directory: web
-        run: pnpm install --frozen-lockfile && pnpm build
       - name: Install pinned WiX
         shell: pwsh
         run: |
           dotnet tool install wix --version 5.0.2 --tool-path "$env:RUNNER_TEMP\wix"
           if ($LASTEXITCODE -ne 0) { throw 'WiX installation failed' }
           "$env:RUNNER_TEMP\wix" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-      - name: Build test packages
+      - name: Validate native setup and MSI authoring
         shell: pwsh
         run: |
           & .\packaging\windows\test-msi-version.ps1
           go test ./cmd/loom-msi-setup ./internal/kernel/config
           if ($LASTEXITCODE -ne 0) { throw 'Setup tests failed' }
+          foreach ($arch in @('amd64', 'arm64')) {
+            $env:GOOS = 'windows'
+            $env:GOARCH = $arch
+            $fixture = Join-Path $env:RUNNER_TEMP "schema-fixture-$arch.exe"
+            go build -o $fixture ./cmd/loom-msi-setup
+            if ($LASTEXITCODE -ne 0) { throw "$arch fixture build failed" }
+            & .\packaging\windows\build-msi.ps1 -BinaryPath $fixture `
+              -Architecture $arch -ReleaseTag v0.0.0-pre.1 -MsiVersion 0.0.1 `
+              -OutputDirectory "$env:RUNNER_TEMP\msi-authoring-check"
+          }
+      - name: Build embedded web application
+        working-directory: web
+        run: pnpm install --frozen-lockfile && pnpm build
+      - name: Build test packages
+        shell: pwsh
+        run: |
           $output = Join-Path $env:RUNNER_TEMP 'msi-download'
           $version = "0.0.0-msi-test.$env:GITHUB_RUN_ID.$env:GITHUB_RUN_ATTEMPT"
           $flags = "-s -w -X github.com/ebenderooock/loom/internal/buildinfo.Version=$version -X github.com/ebenderooock/loom/internal/buildinfo.Commit=$env:GITHUB_SHA"

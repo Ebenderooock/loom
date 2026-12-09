@@ -18,34 +18,34 @@
     </Upgrade>
     <Launch Condition="Installed OR NOT LOOM_EQUAL_VERSION"
             Message="This Loom MSI version is already installed. Use Repair instead." />
-    <Property Id="LoomServiceExists">
+    <Property Id="LOOM_SERVICE_EXISTS" Secure="yes">
       <RegistrySearch Id="LoomServiceSearch" Root="HKLM"
                       Key="SYSTEM\CurrentControlSet\Services\Loom" Name="ImagePath" Type="raw" />
     </Property>
-    <Property Id="LoomServiceAccount">
+    <Property Id="LOOM_SERVICE_ACCOUNT" Secure="yes">
       <RegistrySearch Id="LoomServiceAccount" Root="HKLM"
                       Key="SYSTEM\CurrentControlSet\Services\Loom" Name="ObjectName" Type="raw" />
     </Property>
-    <Property Id="LoomUpdaterExists">
+    <Property Id="LOOM_UPDATER_EXISTS" Secure="yes">
       <RegistrySearch Id="LoomUpdaterSearch" Root="HKLM"
                       Key="SYSTEM\CurrentControlSet\Services\LoomUpdater" Name="ImagePath" Type="raw" />
     </Property>
-    <Property Id="LoomCandidateMarker">
+    <Property Id="LOOM_CANDIDATE_MARKER" Secure="yes">
       <DirectorySearch Id="MarkerDir" Path="[ProgramFiles64Folder]Loom" Depth="0">
         <FileSearch Id="MarkerFile" Name="updater-managed" />
       </DirectorySearch>
     </Property>
-    <Property Id="LoomExistingBinary">
+    <Property Id="LOOM_EXISTING_BINARY" Secure="yes">
       <DirectorySearch Id="BinaryDir" Path="[ProgramFiles64Folder]Loom" Depth="0">
         <FileSearch Id="ExistingBinary" Name="loom.exe" />
       </DirectorySearch>
     </Property>
-    <Property Id="LoomInstallDirExists">
+    <Property Id="LOOM_INSTALL_DIR_EXISTS" Secure="yes">
       <DirectorySearch Id="ExistingInstallDirectory" Path="[ProgramFiles64Folder]Loom" Depth="0" AssignToProperty="yes" />
     </Property>
-    <Launch Condition="NOT LoomUpdaterExists AND NOT LoomCandidateMarker"
+    <Launch Condition="NOT LOOM_UPDATER_EXISTS AND NOT LOOM_CANDIDATE_MARKER"
             Message="The Loom updater candidate is not supported by this MSI. Remove it safely first." />
-    <Launch Condition="Installed OR WIX_UPGRADE_DETECTED OR (NOT LoomServiceExists AND NOT LoomExistingBinary AND NOT LoomInstallDirExists)"
+    <Launch Condition="Installed OR WIX_UPGRADE_DETECTED OR (NOT LOOM_SERVICE_EXISTS AND NOT LOOM_EXISTING_BINARY AND NOT LOOM_INSTALL_DIR_EXISTS)"
             Message="An existing Loom installation was found. Uninstall it using its original installer first; retain ProgramData." />
     <!-- A related MSI is not proof that its service has not been reconfigured. -->
     <SetProperty Id="LoomExpectedCommand"
@@ -57,11 +57,11 @@
     <CustomAction Id="RejectModifiedService" Error="The existing Loom service has a custom account or command. Restore the MSI-managed service before continuing." />
     <InstallUISequence>
       <Custom Action="RejectModifiedService" After="SetLoomExpectedExpanded"
-              Condition="(Installed OR WIX_UPGRADE_DETECTED) AND LoomServiceExists AND (NOT LoomServiceAccount ~= &quot;NT AUTHORITY\LocalService&quot; OR (NOT LoomServiceExists ~= LoomExpectedCommand AND NOT LoomServiceExists ~= LoomExpectedExpanded))" />
+              Condition="(Installed OR WIX_UPGRADE_DETECTED) AND LOOM_SERVICE_EXISTS AND (NOT LOOM_SERVICE_ACCOUNT ~= &quot;NT AUTHORITY\LocalService&quot; OR (NOT LOOM_SERVICE_EXISTS ~= LoomExpectedCommand AND NOT LOOM_SERVICE_EXISTS ~= LoomExpectedExpanded))" />
     </InstallUISequence>
     <InstallExecuteSequence>
       <Custom Action="RejectModifiedService" After="SetLoomExpectedExpanded"
-              Condition="(Installed OR WIX_UPGRADE_DETECTED) AND LoomServiceExists AND (NOT LoomServiceAccount ~= &quot;NT AUTHORITY\LocalService&quot; OR (NOT LoomServiceExists ~= LoomExpectedCommand AND NOT LoomServiceExists ~= LoomExpectedExpanded))" />
+              Condition="(Installed OR WIX_UPGRADE_DETECTED) AND LOOM_SERVICE_EXISTS AND (NOT LOOM_SERVICE_ACCOUNT ~= &quot;NT AUTHORITY\LocalService&quot; OR (NOT LOOM_SERVICE_EXISTS ~= LoomExpectedCommand AND NOT LOOM_SERVICE_EXISTS ~= LoomExpectedExpanded))" />
       <Custom Action="PreflightNew" Before="PreflightExisting"
               Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED" />
       <Custom Action="PreflightExisting" Before="VerifyData"

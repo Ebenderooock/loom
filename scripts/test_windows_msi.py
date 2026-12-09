@@ -61,13 +61,16 @@ class WindowsMsiAuthoringTests(unittest.TestCase):
         self.assertIn("NOT WIX_UPGRADE_DETECTED", init.attrib["Condition"])
         self.assertEqual(self.root.find(".//w:MajorUpgrade", NS).attrib["Schedule"], "afterInstallExecute")
 
-    def test_machine_paths_and_search_results_are_private_properties(self):
+    def test_machine_paths_are_private_and_search_results_are_secure_public_properties(self):
         for name in ("LoomInstallDir", "LoomDataRoot", "LoomConfigDir", "LoomLogDir"):
             self.assertIsNotNone(self.root.find(f".//w:Directory[@Id='{name}']", NS))
             self.assertFalse(name.isupper())
-        for name in ("LoomServiceExists", "LoomUpdaterExists", "LoomInstallDirExists"):
-            self.assertIsNotNone(self.root.find(f".//w:Property[@Id='{name}']", NS))
-            self.assertFalse(name.isupper())
+        properties = self.root.findall(".//w:Property", NS)
+        searches = [element for element in properties if len(element)]
+        self.assertEqual(len(searches), 6)
+        for element in searches:
+            self.assertTrue(element.attrib["Id"].isupper())
+            self.assertEqual(element.attrib["Secure"], "yes")
 
 
 if __name__ == "__main__":
