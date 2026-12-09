@@ -126,7 +126,8 @@
         <!-- Preserve the original service executable component GUID. -->
         <Component Id="LoomExecutable" Guid="$(ExecutableGuid)" Condition="LOOM_MODE &lt;&gt; &quot;tray&quot;">
           <CreateFolder>
-            <PermissionEx Id="LoomServiceBinaryAcl" Sddl="O:SYG:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;AU)" />
+            <PermissionEx Id="LoomServiceBinaryAcl" Condition="LOOM_MODE &lt;&gt; &quot;tray&quot;"
+                          Sddl="O:SYG:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;AU)" />
           </CreateFolder>
           <File Id="LoomExe" Name="loom.exe" Source="$(BinaryPath)" KeyPath="yes" />
           <ServiceInstall Name="Loom" DisplayName="Loom" Description="Loom media automation"
@@ -137,7 +138,8 @@
         </Component>
         <Component Id="LoomTrayExecutable" Guid="$(TrayGuid)" Condition="LOOM_MODE = &quot;tray&quot;">
           <CreateFolder>
-            <PermissionEx Id="LoomTrayBinaryAcl" Sddl="O:SYG:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;AU)" />
+            <PermissionEx Id="LoomTrayBinaryAcl" Condition="LOOM_MODE = &quot;tray&quot;"
+                          Sddl="O:SYG:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;AU)" />
           </CreateFolder>
           <File Id="LoomTrayExe" Name="loom.exe" Source="$(BinaryPath)" KeyPath="yes">
             <Shortcut Id="LoomTrayShortcut" Directory="ProgramMenuFolder" Name="Loom" Advertise="no"

@@ -146,6 +146,12 @@ class WindowsMsiAuthoringTests(unittest.TestCase):
         acknowledgement = ui.find(".//w:Control[@Id='Approval']", NS)
         self.assertIn("permissions are not configured", acknowledgement.attrib["Text"])
 
+    def test_shared_binary_folder_permissions_are_mode_conditioned(self):
+        for component_id in ("LoomExecutable", "LoomTrayExecutable"):
+            component = self.root.find(f".//w:Component[@Id='{component_id}']", NS)
+            permission = component.find("w:CreateFolder/w:PermissionEx", NS)
+            self.assertEqual(permission.attrib["Condition"], component.attrib["Condition"])
+
 
 if __name__ == "__main__":
     unittest.main()
