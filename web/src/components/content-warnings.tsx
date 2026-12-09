@@ -1,16 +1,15 @@
 import { useEffect, useId, useState } from "react";
-import {
-  AlertTriangle,
-  Baby,
-  Bird,
-  Bug,
-  Cat,
-  ChevronRight,
-  CircleHelp,
-  Dog,
-  Fish,
-} from "lucide-react";
+import { AlertTriangle, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import {
   fetchContentWarningComments,
   fetchContentWarnings,
@@ -35,18 +34,6 @@ type CommentResult =
   | { status: "success"; data: ContentWarningComment[] };
 
 type Topic = ContentWarnings["topics"][number];
-
-const INITIAL_TOPIC_COUNT = 8;
-
-function topicIcon(name: string) {
-  if (/\bdogs?\b/i.test(name)) return Dog;
-  if (/\bcats?\b/i.test(name)) return Cat;
-  if (/\b(bab(y|ies)|infants?)\b/i.test(name)) return Baby;
-  if (/\bbirds?\b/i.test(name)) return Bird;
-  if (/\bfish\b/i.test(name)) return Fish;
-  if (/\b(spiders?|insects?|bugs?)\b/i.test(name)) return Bug;
-  return CircleHelp;
-}
 
 function topicAnswer(topic: Topic) {
   return topic.yes_sum > topic.no_sum
@@ -160,10 +147,6 @@ function WarningTopicDetails({
   );
   return (
     <div className="space-y-3 rounded-md border border-border/60 p-3">
-      <p className="font-medium text-foreground">
-        {topic.topic_name}{" "}
-        <span className="font-semibold">{topicAnswer(topic)}</span>
-      </p>
       <div
         role="img"
         aria-label={`Vote split: ${topic.yes_sum} yes and ${topic.no_sum} no`}
@@ -201,9 +184,10 @@ function WarningTopicDetails({
 function WarningResults({ mediaType, mediaId }: Props) {
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<Result>({ status: "loading" });
-  const [showAll, setShowAll] = useState(false);
+  const [search, setSearch] = useState("");
   const [selectedId, setSelectedId] = useState<Topic["topic_id"] | null>(null);
   const detailsId = useId();
+  const searchId = useId();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -257,42 +241,63 @@ function WarningResults({ mediaType, mediaId }: Props) {
     );
   }
 
-  const visibleTopics = showAll
-    ? votedTopics
-    : votedTopics.slice(0, INITIAL_TOPIC_COUNT);
+  const visibleTopics = votedTopics.filter((topic) =>
+    topic.topic_name
+      .toLocaleLowerCase()
+      .includes(search.trim().toLocaleLowerCase()),
+  );
   return (
     <>
       <p>
         Community votes may be incomplete and are not a guarantee of safety.
       </p>
-      <ul className="flex flex-wrap gap-2">
+      <div className="space-y-1">
+        <label htmlFor={searchId} className="font-medium text-foreground">
+          Search topics
+        </label>
+        <Input
+          id={searchId}
+          type="search"
+          placeholder="Search content warnings"
+          value={search}
+          onChange={(event) => {
+            setSearch(event.target.value);
+            setSelectedId(null);
+          }}
+        />
+      </div>
+      {visibleTopics.length === 0 && (
+        <p role="status">No voted topics match your search.</p>
+      )}
+      <ul className="divide-y divide-border/40">
         {visibleTopics.map((topic) => {
-          const Icon = topicIcon(topic.topic_name);
           const selected = topic.topic_id === selectedId;
           return (
-            <li
-              key={topic.topic_id}
-              className={cn("max-w-full", selected && "w-full")}
-            >
+            <li key={topic.topic_id}>
               <button
                 type="button"
                 aria-label={`${topic.topic_name} ${topicAnswer(topic)}`}
                 aria-expanded={selected}
                 aria-controls={selected ? detailsId : undefined}
                 onClick={() => setSelectedId(selected ? null : topic.topic_id)}
-                className={cn(
-                  "flex min-h-11 max-w-full items-center gap-2 rounded-md border border-border/60 px-3 py-2 text-left text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  selected && "border-primary bg-muted",
-                )}
+                className="flex min-h-11 w-full items-center gap-3 py-2 text-left text-foreground hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span className="min-w-0 break-words">{topic.topic_name}</span>
+                <span className="min-w-0 flex-1 break-words">
+                  {topic.topic_name}
+                </span>
                 <span className="shrink-0 font-semibold">
                   {topicAnswer(topic)}
                 </span>
+                <ChevronRight
+                  aria-hidden="true"
+                  className={cn(
+                    "h-4 w-4 shrink-0 transition-transform motion-reduce:transition-none",
+                    selected && "rotate-90",
+                  )}
+                />
               </button>
               {selected && (
-                <div id={detailsId} className="mt-2">
+                <div id={detailsId} className="pb-3">
                   <WarningTopicDetails
                     key={topic.topic_id}
                     topic={topic}
@@ -305,67 +310,49 @@ function WarningResults({ mediaType, mediaId }: Props) {
           );
         })}
       </ul>
-      {votedTopics.length > INITIAL_TOPIC_COUNT && (
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => {
-            if (showAll) setSelectedId(null);
-            setShowAll(!showAll);
-          }}
-        >
-          {showAll ? "Show fewer" : `Show all ${votedTopics.length} topics`}
-        </Button>
-      )}
     </>
   );
 }
 
 export function ContentWarnings({ mediaType, mediaId }: Props) {
   const [open, setOpen] = useState(false);
-  const contentId = useId();
 
   return (
     <section className="border-t border-border/40">
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-controls={contentId}
-        onClick={() => setOpen((value) => !value)}
-        className="flex min-h-11 w-full items-center gap-2 text-sm font-semibold text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <AlertTriangle className="h-4 w-4" aria-hidden="true" />
-        Content warnings
-        <ChevronRight
-          aria-hidden="true"
-          className={cn(
-            "ml-auto h-4 w-4 transition-transform motion-reduce:transition-none",
-            open && "rotate-90",
-          )}
-        />
-      </button>
-      <p className="pb-3 text-sm text-muted-foreground">
-        May contain spoilers.{" "}
-        <a
-          href="https://www.doesthedogdie.com/"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="underline underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          Powered by DoesTheDogDie.com
-        </a>
-      </p>
-      <div id={contentId} hidden={!open}>
-        {open && (
-          <div className="space-y-3 pb-4 text-sm text-muted-foreground">
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogTrigger asChild>
+          <button
+            type="button"
+            className="flex min-h-11 w-full items-center gap-2 text-sm font-semibold text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <AlertTriangle className="h-4 w-4" aria-hidden="true" />
+            Content warnings
+            <ChevronRight aria-hidden="true" className="ml-auto h-4 w-4" />
+          </button>
+        </DialogTrigger>
+        <DialogContent className="w-[calc(100%-2rem)] max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Content warnings</DialogTitle>
+            <DialogDescription>May contain spoilers.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 text-sm text-muted-foreground">
             <WarningResults
               key={`${mediaType}:${mediaId}`}
               {...{ mediaType, mediaId }}
             />
+            <p>
+              <a
+                href="https://www.doesthedogdie.com/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Powered by DoesTheDogDie.com
+              </a>
+            </p>
           </div>
-        )}
-      </div>
+        </DialogContent>
+      </Dialog>
     </section>
   );
 }

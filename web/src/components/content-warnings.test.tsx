@@ -47,14 +47,16 @@ it("shows voted topics as summaries and expands vote splits and comments on requ
   render(<ContentWarnings mediaType="movie" mediaId="local/id" />);
   const user = userEvent.setup();
   const toggle = screen.getByRole("button", { name: "Content warnings" });
-  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(fetchMock).not.toHaveBeenCalled();
+
+  await user.click(toggle);
+  expect(
+    screen.getByRole("dialog", { name: "Content warnings" }),
+  ).toBeVisible();
   expect(
     screen.getByRole("link", { name: "Powered by DoesTheDogDie.com" }),
   ).toHaveAttribute("href", "https://www.doesthedogdie.com/");
-
-  await user.click(toggle);
-  expect(toggle).toHaveAttribute("aria-expanded", "true");
   expect(fetchMock).toHaveBeenCalledWith(
     "/api/v1/content-warnings/movie/local%2Fid",
     expect.objectContaining({ method: "GET", credentials: "include" }),
@@ -83,11 +85,13 @@ it("shows voted topics as summaries and expands vote splits and comments on requ
     expect.objectContaining({ method: "GET", credentials: "include" }),
   );
 
-  await user.click(toggle);
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(toggle).toHaveFocus();
   expect(screen.queryByText("A sensitive topic?")).not.toBeInTheDocument();
 });
 
-it("limits the initial chip list and lets users inspect and hide further topics", async () => {
+it("searches all voted topics in the dialog and restores them when cleared", async () => {
   vi.stubGlobal(
     "fetch",
     vi.fn().mockResolvedValue(
@@ -106,25 +110,23 @@ it("limits the initial chip list and lets users inspect and hide further topics"
   render(<ContentWarnings mediaType="series" mediaId="show-1" />);
   const user = userEvent.setup();
   await user.click(screen.getByRole("button", { name: "Content warnings" }));
-  const showAll = await screen.findByRole("button", {
-    name: "Show all 10 topics",
-  });
-  expect(screen.getByRole("button", { name: "Question 8? Yes" })).toBeVisible();
+  const topic = await screen.findByRole("button", { name: "Question 10? No" });
+  const search = screen.getByRole("searchbox", { name: "Search topics" });
+  await user.type(search, "question 10");
   expect(
-    screen.queryByRole("button", { name: "Question 9? Yes" }),
+    screen.queryByRole("button", { name: "Question 1? Yes" }),
   ).not.toBeInTheDocument();
-
-  await user.click(showAll);
-  const topic = screen.getByRole("button", { name: "Question 10? No" });
   await user.click(topic);
   expect(topic).toHaveAttribute("aria-expanded", "true");
   expect(screen.getByText("No: 1")).toBeVisible();
 
-  await user.click(screen.getByRole("button", { name: "Show fewer" }));
+  await user.clear(search);
   expect(screen.queryByText("No: 1")).not.toBeInTheDocument();
-  expect(
-    screen.queryByRole("button", { name: "Question 10? No" }),
-  ).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Question 1? Yes" })).toBeVisible();
+  await user.type(search, "no matches");
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "No voted topics match your search.",
+  );
 });
 
 it("shows an empty state without implying the title is safe", async () => {
@@ -200,7 +202,7 @@ it("discards a pending response when the panel closes", async () => {
   const toggle = screen.getByRole("button", { name: "Content warnings" });
   await user.click(toggle);
   const signal = fetchMock.mock.calls[0]![1].signal as AbortSignal;
-  await user.click(toggle);
+  await user.keyboard("{Escape}");
   expect(signal.aborted).toBe(true);
   resolve(
     Response.json({
