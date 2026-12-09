@@ -65,7 +65,19 @@ function Invoke-Msi([string[]]$Arguments, [bool]$ExpectSuccess = $true) {
     $Arguments += @('/L*v', "`"$log`"")
     $result = Start-Process -FilePath "$env:SystemRoot\System32\msiexec.exe" -ArgumentList $Arguments -Wait -PassThru
     if (($result.ExitCode -eq 0) -ne $ExpectSuccess) {
-        if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 80 | Write-Host }
+        if (Test-Path -LiteralPath $log) {
+            Select-String -LiteralPath $log -Pattern 'Return value 3' -Context 14, 2 | Out-String | Write-Host
+        }
+        Get-WinEvent -FilterHashtable @{
+            LogName = 'System'; ProviderName = 'Service Control Manager'
+            StartTime = (Get-Date).AddMinutes(-10)
+        } -ErrorAction SilentlyContinue | Where-Object { $_.Message -like '*Loom*' } |
+            Select-Object TimeCreated, Id, Message | Format-List | Out-String | Write-Host
+        $serviceLog = Join-Path $base 'logs\loom.log'
+        if (Test-Path -LiteralPath $serviceLog) {
+            Select-String -LiteralPath $serviceLog -Pattern '"level"\s*:\s*"(error|fatal)"' |
+                Select-Object -Last 10 | Out-String | Write-Host
+        }
         throw "Unexpected msiexec exit code $($result.ExitCode); see $log"
     }
 }
