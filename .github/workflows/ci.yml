@@ -314,6 +314,53 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Go build failed' }
           & .\packaging\windows\smoke-test.ps1 -BinaryPath .\loom-test.exe
 
+  windows-msi:
+    name: Windows MSI build and lifecycle
+    needs: [changes]
+    if: needs.changes.outputs.code == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.26.11"
+          cache: true
+      - name: Install pinned WiX
+        shell: pwsh
+        run: |
+          dotnet tool install wix --version 5.0.2 --tool-path "$env:RUNNER_TEMP\wix"
+          if ($LASTEXITCODE -ne 0) { throw 'WiX installation failed' }
+          "$env:RUNNER_TEMP\wix" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - name: Build Windows payloads and validate MSI lifecycle
+        shell: pwsh
+        run: |
+          & .\packaging\windows\test-msi-version.ps1
+          go test ./cmd/loom-msi-setup
+          if ($LASTEXITCODE -ne 0) { throw 'MSI setup helper tests failed' }
+          $env:GOOS = 'windows'
+          $env:GOARCH = 'amd64'
+          go build -o "$env:RUNNER_TEMP\loom-amd64.exe" ./cmd/loom
+          if ($LASTEXITCODE -ne 0) { throw 'amd64 build failed' }
+          go build -ldflags '-X github.com/ebenderooock/loom/internal/buildinfo.Version=msi-upgrade-smoke' -o "$env:RUNNER_TEMP\loom-amd64-upgrade.exe" ./cmd/loom
+          if ($LASTEXITCODE -ne 0) { throw 'amd64 upgrade build failed' }
+          $env:GOARCH = 'arm64'
+          go build -o "$env:RUNNER_TEMP\loom-arm64.exe" ./cmd/loom
+          if ($LASTEXITCODE -ne 0) { throw 'arm64 build failed' }
+          & .\packaging\windows\msi-smoke-test.ps1 `
+            -Amd64Binary "$env:RUNNER_TEMP\loom-amd64.exe" `
+            -Amd64UpgradeBinary "$env:RUNNER_TEMP\loom-amd64-upgrade.exe" `
+            -Arm64Binary "$env:RUNNER_TEMP\loom-arm64.exe" `
+            -OutputDirectory "$env:RUNNER_TEMP\loom-msi"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-msi-test-${{ github.sha }}
+          path: ${{ runner.temp }}/loom-msi/*.msi
+          if-no-files-found: error
+          retention-days: 7
+
   macos-updater:
     name: macOS updater boundary tests (unprivileged)
     runs-on: macos-latest

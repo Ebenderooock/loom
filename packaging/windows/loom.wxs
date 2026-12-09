@@ -1,0 +1,111 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Loom" Manufacturer="Loom" Version="$(MsiVersion)"
+           UpgradeCode="$(UpgradeCode)" Scope="perMachine">
+    <!-- The component GUID and key path must remain stable: late removal
+         leaves shared components installed, so their uninstall-only
+         ServiceControl events do not run during a major upgrade. -->
+    <MajorUpgrade Schedule="afterInstallExecute"
+                  DowngradeErrorMessage="A newer Loom MSI is already installed." />
+    <Feature Id="Main" Title="Loom" Level="1" AllowAbsent="no"
+             AllowAdvertise="no" InstallDefault="local">
+      <ComponentRef Id="LoomExecutable" />
+    </Feature>
+    <!-- MSI normally allows a second product with the same three-field version. -->
+    <Upgrade Id="$(UpgradeCode)">
+      <UpgradeVersion Minimum="$(MsiVersion)" Maximum="$(MsiVersion)"
+                      IncludeMinimum="yes" IncludeMaximum="yes"
+                      OnlyDetect="yes" Property="LOOM_EQUAL_VERSION" />
+    </Upgrade>
+    <Launch Condition="Installed OR NOT LOOM_EQUAL_VERSION"
+            Message="This Loom MSI version is already installed. Use Repair instead." />
+    <Property Id="LoomServiceExists">
+      <RegistrySearch Id="LoomServiceSearch" Root="HKLM"
+                      Key="SYSTEM\CurrentControlSet\Services\Loom" Name="ImagePath" Type="raw" />
+    </Property>
+    <Property Id="LoomServiceAccount">
+      <RegistrySearch Id="LoomServiceAccount" Root="HKLM"
+                      Key="SYSTEM\CurrentControlSet\Services\Loom" Name="ObjectName" Type="raw" />
+    </Property>
+    <Property Id="LoomUpdaterExists">
+      <RegistrySearch Id="LoomUpdaterSearch" Root="HKLM"
+                      Key="SYSTEM\CurrentControlSet\Services\LoomUpdater" Name="ImagePath" Type="raw" />
+    </Property>
+    <Property Id="LoomCandidateMarker">
+      <DirectorySearch Id="MarkerDir" Path="[ProgramFiles64Folder]Loom" Depth="0">
+        <FileSearch Id="MarkerFile" Name="updater-managed" />
+      </DirectorySearch>
+    </Property>
+    <Property Id="LoomExistingBinary">
+      <DirectorySearch Id="BinaryDir" Path="[ProgramFiles64Folder]Loom" Depth="0">
+        <FileSearch Id="ExistingBinary" Name="loom.exe" />
+      </DirectorySearch>
+    </Property>
+    <Property Id="LoomInstallDirExists">
+      <DirectorySearch Id="ExistingInstallDirectory" Path="[ProgramFiles64Folder]Loom" Depth="0" AssignToProperty="yes" />
+    </Property>
+    <Launch Condition="NOT LoomUpdaterExists AND NOT LoomCandidateMarker"
+            Message="The Loom updater candidate is not supported by this MSI. Remove it safely first." />
+    <Launch Condition="Installed OR WIX_UPGRADE_DETECTED OR (NOT LoomServiceExists AND NOT LoomExistingBinary AND NOT LoomInstallDirExists)"
+            Message="An existing Loom installation was found. Uninstall it using its original installer first; retain ProgramData." />
+    <!-- A related MSI is not proof that its service has not been reconfigured. -->
+    <SetProperty Id="LoomExpectedCommand"
+                 Value="&quot;[LoomInstallDir]loom.exe&quot; service --config &quot;[LoomConfigDir]loom.yaml&quot; --log-file &quot;[LoomLogDir]loom.log&quot;"
+                 After="CostFinalize" Sequence="both" />
+    <SetProperty Id="LoomExpectedExpanded"
+                 Value="#%[LoomExpectedCommand]"
+                 After="SetLoomExpectedCommand" Sequence="both" />
+    <CustomAction Id="RejectModifiedService" Error="The existing Loom service has a custom account or command. Restore the MSI-managed service before continuing." />
+    <InstallUISequence>
+      <Custom Action="RejectModifiedService" After="SetLoomExpectedExpanded"
+              Condition="(Installed OR WIX_UPGRADE_DETECTED) AND LoomServiceExists AND (NOT LoomServiceAccount ~= &quot;NT AUTHORITY\LocalService&quot; OR (NOT LoomServiceExists ~= LoomExpectedCommand AND NOT LoomServiceExists ~= LoomExpectedExpanded))" />
+    </InstallUISequence>
+    <InstallExecuteSequence>
+      <Custom Action="RejectModifiedService" After="SetLoomExpectedExpanded"
+              Condition="(Installed OR WIX_UPGRADE_DETECTED) AND LoomServiceExists AND (NOT LoomServiceAccount ~= &quot;NT AUTHORITY\LocalService&quot; OR (NOT LoomServiceExists ~= LoomExpectedCommand AND NOT LoomServiceExists ~= LoomExpectedExpanded))" />
+      <Custom Action="PreflightNew" Before="PreflightExisting"
+              Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED" />
+      <Custom Action="PreflightExisting" Before="VerifyData"
+              Condition="(Installed OR WIX_UPGRADE_DETECTED) AND NOT (REMOVE ~= &quot;ALL&quot;)" />
+      <Custom Action="VerifyData" Before="StopServices"
+              Condition="(Installed OR WIX_UPGRADE_DETECTED) AND NOT (REMOVE ~= &quot;ALL&quot;)" />
+      <Custom Action="InitializeData" Before="InstallServices"
+              Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED" />
+    </InstallExecuteSequence>
+
+    <!-- A minimal fixed-path native helper, not the release executable or a shell.
+         It uses exclusive/relative handle creation and never adopts existing data. -->
+    <Binary Id="SetupHelper" SourceFile="$(SetupHelperPath)" />
+    <CustomAction Id="PreflightNew" BinaryRef="SetupHelper" ExeCommand="preflight-new"
+                  Execute="deferred" Impersonate="no" Return="check" />
+    <CustomAction Id="PreflightExisting" BinaryRef="SetupHelper" ExeCommand="preflight-existing"
+                  Execute="deferred" Impersonate="no" Return="check" />
+    <CustomAction Id="InitializeData" BinaryRef="SetupHelper" ExeCommand="initialize"
+                  Execute="deferred" Impersonate="no" Return="check" />
+    <CustomAction Id="VerifyData" BinaryRef="SetupHelper" ExeCommand="verify"
+                  Execute="deferred" Impersonate="no" Return="check" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="LoomInstallDir" Name="Loom">
+        <Component Id="LoomExecutable" Guid="$(ExecutableGuid)">
+          <CreateFolder>
+            <PermissionEx Sddl="O:SYG:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;LS)" />
+          </CreateFolder>
+          <File Id="LoomExe" Source="$(BinaryPath)" KeyPath="yes" />
+          <RegistryValue Root="HKLM" Key="Software\Loom\Installer" Name="Managed"
+                         Type="integer" Value="1" />
+          <ServiceInstall Name="Loom" DisplayName="Loom" Description="Loom native MSI - media automation"
+                          Type="ownProcess" Start="auto" ErrorControl="normal"
+                          Account="NT AUTHORITY\LocalService"
+                          Arguments="service --config &quot;[LoomConfigDir]loom.yaml&quot; --log-file &quot;[LoomLogDir]loom.log&quot;" />
+          <ServiceControl Name="Loom" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="CommonAppDataFolder">
+      <Directory Id="LoomDataRoot" Name="Loom">
+        <Directory Id="LoomConfigDir" Name="config" />
+        <Directory Id="LoomLogDir" Name="logs" />
+      </Directory>
+    </StandardDirectory>
+  </Package>
+</Wix>

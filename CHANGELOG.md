@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Add source packaging for unsigned x64 and ARM64 Windows MSI installers.
+  Existing ProgramData is never adopted on initial install; native Windows
+  acceptance remains required and automatic Windows updates remain disabled.
 - Import movies and series from an enabled Plex connection's watchlist, with
   separate lists for each media type.
 - Compare indexer search yield, matching, download completion, and import
