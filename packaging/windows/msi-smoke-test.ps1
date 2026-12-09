@@ -209,7 +209,7 @@ try {
     }
     if ((Get-FileHash -LiteralPath $mediaFile).Hash -ne $mediaHash) { throw 'Installer changed existing media content.' }
     # Maintenance must also leave media and outside link targets untouched.
-    $outsideMedia = Join-Path $env:RUNNER_TEMP ("loom-msi-outside-$testSuffix")
+    $outsideMedia = Join-Path ([IO.Path]::GetPathRoot($library)) ("LoomMsiOutside-$testSuffix")
     New-Item -ItemType Directory -Path $outsideMedia | Out-Null
     $outsideFile = Join-Path $outsideMedia 'outside.txt'
     Set-Content -LiteralPath $outsideFile -Value 'unapproved media sentinel'
