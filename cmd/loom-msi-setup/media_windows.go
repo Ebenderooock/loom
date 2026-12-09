@@ -67,7 +67,7 @@ func prepareMedia(o installOptions, initialize bool) error {
 			h, err = openMediaObject(parent, filepath.Base(path), true, true, true, sd)
 		}
 		if err != nil {
-			return fmt.Errorf("selected media folder: %w; close media writers and choose dedicated, safe NTFS folders", err)
+			return fmt.Errorf("selected media folder: %w; close media apps and choose dedicated, safe NTFS folders", err)
 		}
 		roots = append(roots, h)
 		rootParents = append(rootParents, parent)

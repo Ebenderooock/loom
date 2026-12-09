@@ -139,17 +139,25 @@ class WindowsMsiAuthoringTests(unittest.TestCase):
         )
         self.assertIn("NOT LOOM_SAVED_MODE", native_scheduler.attrib["Condition"])
 
-    def test_existing_media_grants_are_handle_scoped_not_propagating_win32_calls(self):
+    def test_existing_media_grants_use_guarded_nonpropagating_handle_writes(self):
         helper = (ROOT / "cmd/loom-msi-setup/media_acl_windows.go").read_text()
-        self.assertIn('NewProc("NtSetSecurityObject")', helper)
         self.assertIn("windows.OBJ_DONT_REPARSE", helper)
         self.assertIn("windows.FileIdBothDirectoryRestartInfo", helper)
         self.assertIn("node.before", helper)
         self.assertIn("node.after", helper)
-        # Disallow callable propagation/path setters; comments may name them
-        # to explain why they are intentionally not used.
+        # SetSecurityInfo's documented nonpropagation guarantee requires
+        # MAXIMUM_ALLOWED opens. Enforce that explicit request and reject
+        # reverting to the disproved assumption about NtSetSecurityObject.
+        self.assertIn("access = windows.MAXIMUM_ALLOWED", helper)
+        self.assertIn("grantedAccess&requiredAccess != requiredAccess", helper)
+        self.assertIn("access |= windows.FILE_READ_DATA", helper)
+        self.assertIn("windows.SetSecurityInfo(h,", helper)
+        self.assertNotIn('NewProc("NtSetSecurityObject")', helper)
+        # Never use a path-based ACL setter or a path walker. Native tests
+        # additionally require unchanged children, outside link targets and
+        # exact descriptors; matching these source strings is not proof.
         self.assertNotRegex(
-            helper, r"(?:windows\.)?(?:SetNamedSecurityInfo|SetSecurityInfo|WalkDir|Walk)\s*\("
+            helper, r"(?:windows\.)?(?:SetNamedSecurityInfo|WalkDir|Walk)\s*\("
         )
 
 

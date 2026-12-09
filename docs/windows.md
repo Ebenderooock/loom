@@ -71,11 +71,19 @@ Setup opens both complete trees handle-relatively without following links and
 keeps every object pinned. It preserves ownership, group, ACL protection and
 all existing ACEs, adding only Modify for the chosen identity. Directory grants
 are inheritable for future children; existing descendants each receive their
-own handle-only, nonpropagating `NtSetSecurityObject` DACL update. No elevated
-recursive path-based permission propagation is used. Reparse points, hardlinks,
-unexpected tree changes, non-NTFS objects, and unsupported/deny ACLs are refused,
-not bypassed. The safety scan is bounded to 100,000 total objects across the
-two roots. **Close media writers/download clients and ACL editors first**.
+own handle-only `SetSecurityInfo` DACL update on a handle opened with
+`MAXIMUM_ALLOWED`, the API's documented nonpropagating case. Required access
+rights, including data-read access needed for file sharing locks, are checked
+on the returned handles. No elevated recursive path-based permission propagation
+is used. Reparse points, hardlinks, unexpected tree changes, non-NTFS objects,
+and unsupported/deny ACLs are refused, not bypassed. The safety scan is bounded
+to 100,000 total objects across the two roots. **Close download clients, media
+apps (including readers) and ACL editors first**.
+
+**Native acceptance is pending:** the previous `NtSetSecurityObject` approach
+failed Windows tests for descriptor preservation, nonpropagation, file pinning
+and rollback. It must not be used. The replacement above retains those strict
+assertions and requires a passing native run before installer testing or release.
 
 Repair/upgrades inspect the approved trees read-only and refuse missing
 permissions instead of silently re-granting them. If a grant fails midway,

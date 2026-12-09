@@ -82,7 +82,7 @@ func openParent(path string, initialize bool) ([]windows.Handle, error) {
 	if err != nil {
 		return nil, err
 	}
-	access := uint32(windows.READ_CONTROL | windows.FILE_READ_ATTRIBUTES | windows.FILE_GENERIC_EXECUTE)
+	access := uint32(windows.READ_CONTROL | windows.FILE_READ_ATTRIBUTES | windows.FILE_GENERIC_EXECUTE | windows.FILE_LIST_DIRECTORY)
 	if initialize && len(path) == 3 {
 		access |= windows.FILE_GENERIC_WRITE
 	}

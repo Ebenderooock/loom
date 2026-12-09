@@ -66,10 +66,23 @@ func openMediaObject(parent windows.Handle, name string, dir, grant, create bool
 		access |= windows.FILE_LIST_DIRECTORY | windows.FILE_TRAVERSE
 		options |= windows.FILE_DIRECTORY_FILE
 	} else {
+		// Attribute/security-only opens do not participate in normal data
+		// sharing checks. READ_DATA is required to pin a regular file against
+		// delete/rename, even when setup never reads its contents.
+		access |= windows.FILE_READ_DATA
 		options |= windows.FILE_NON_DIRECTORY_FILE | windows.FILE_OPEN_NO_RECALL
 	}
+	requiredAccess := access
 	if grant {
-		access |= windows.WRITE_DAC
+		requiredAccess |= windows.WRITE_DAC
+		// SetSecurityInfo explicitly documents nonpropagation for handles
+		// opened with MAXIMUM_ALLOWED. Do not replace this with WRITE_DAC:
+		// the inheritance behavior is part of the setter's contract.
+		// Require the rights we need separately after opening; MAXIMUM_ALLOWED
+		// alone does not guarantee READ_DATA, enumeration or WRITE_DAC.
+		// NtCreateFile also requires explicit SYNCHRONIZE when using
+		// FILE_SYNCHRONOUS_IO_NONALERT (as CreateFile normally adds).
+		access = windows.MAXIMUM_ALLOWED | windows.SYNCHRONIZE
 	}
 	disposition := uint32(windows.FILE_OPEN)
 	if create {
@@ -85,7 +98,36 @@ func openMediaObject(parent windows.Handle, name string, dir, grant, create bool
 	if err != nil {
 		return 0, err
 	}
+	if grant {
+		grantedAccess, err := mediaGrantedAccess(h)
+		if err != nil {
+			_ = windows.CloseHandle(h)
+			return 0, fmt.Errorf("cannot inspect media handle access: %w", err)
+		}
+		if grantedAccess&requiredAccess != requiredAccess {
+			_ = windows.CloseHandle(h)
+			return 0, fmt.Errorf("media handle lacks required read, enumeration or ACL access (required=%#x actual=%#x)",
+				requiredAccess, grantedAccess)
+		}
+	}
 	return h, nil
+}
+
+// FileAccessInformation (8) returns FILE_ACCESS_INFORMATION.AccessFlags for
+// this exact handle, not the current user's effective rights at a pathname.
+// https://learn.microsoft.com/windows-hardware/drivers/ddi/ntifs/nf-ntifs-ntqueryinformationfile
+func mediaGrantedAccess(h windows.Handle) (uint32, error) {
+	var access uint32
+	var status windows.IO_STATUS_BLOCK
+	err := windows.NtQueryInformationFile(h, &status, (*byte)(unsafe.Pointer(&access)),
+		uint32(unsafe.Sizeof(access)), 8)
+	if err != nil {
+		return 0, err
+	}
+	if status.Information != uintptr(unsafe.Sizeof(access)) {
+		return 0, errors.New("invalid media handle access information")
+	}
+	return access, nil
 }
 
 // GetFileInformationByHandleEx enumerates the pinned directory, not its path.
@@ -210,7 +252,7 @@ func snapshotMedia(roots []windows.Handle, grant bool) (plan mediaPlan, err erro
 			dir := child.attr&windows.FILE_ATTRIBUTE_DIRECTORY != 0
 			h, openErr := openMediaRelative(parent, child.name, dir, grant)
 			if openErr != nil {
-				return plan, fmt.Errorf("media changed, is linked or is in use; close writers and retry: %w", openErr)
+				return plan, fmt.Errorf("media changed, is linked or is in use; close media apps and retry: %w", openErr)
 			}
 			plan = append(plan, mediaObject{handle: h, dir: dir, owned: true})
 			if err = windows.GetFileInformationByHandle(h, &info); err != nil {
@@ -231,17 +273,30 @@ func (p mediaPlan) validateSnapshot() error {
 			return err
 		}
 		if node.parent != 0 {
-			h, err := openMediaRelative(node.parent, node.name, true, false)
+			// A second data open with a narrower share mask can conflict with
+			// the MAXIMUM_ALLOWED pin. Inspect the held parent's directory
+			// entry instead; never loosen the original pin to reopen a path.
+			entries, err := mediaEntries(node.parent)
 			if err != nil {
-				return errors.New("approved media root changed during setup")
+				return fmt.Errorf("cannot revalidate approved media root: %w", err)
 			}
-			var info windows.ByHandleFileInformation
-			err = windows.GetFileInformationByHandle(h, &info)
-			_ = windows.CloseHandle(h)
-			if err != nil {
+			var parentInfo windows.ByHandleFileInformation
+			if err := windows.GetFileInformationByHandle(node.parent, &parentInfo); err != nil {
 				return err
 			}
-			if [3]uint32{info.VolumeSerialNumber, info.FileIndexHigh, info.FileIndexLow} != node.id {
+			if parentInfo.VolumeSerialNumber != node.id[0] {
+				return errors.New("approved media root volume changed during setup")
+			}
+			found := false
+			for _, entry := range entries {
+				if strings.EqualFold(entry.name, node.name) {
+					found = entry.id == uint64(node.id[1])<<32|uint64(node.id[2]) &&
+						entry.attr&windows.FILE_ATTRIBUTE_DIRECTORY != 0 &&
+						entry.attr&windows.FILE_ATTRIBUTE_REPARSE_POINT == 0
+					break
+				}
+			}
+			if !found {
 				return errors.New("approved media root changed during setup")
 			}
 		}
@@ -276,11 +331,19 @@ func (p mediaPlan) apply(grant bool) (err error) {
 				err = errors.Join(err, errors.New("media ACL changed concurrently; administrator must review approved folders"))
 				continue
 			}
-			err = errors.Join(err, setMediaDACL(node.handle, node.before))
+			if setErr := setMediaDACL(node.handle, node.before); setErr != nil {
+				err = errors.Join(err, setErr)
+				continue
+			}
+			restored, getErr := windows.GetSecurityInfo(node.handle, windows.SE_FILE_OBJECT, readControl)
+			if getErr != nil || restored.String() != node.before.String() {
+				err = errors.Join(err, errors.New("media ACL rollback did not preserve the original descriptor; administrator must review approved folders"))
+			}
 		}
 	}()
-	// Descendants first, roots last. No Win32 inheritance-propagating setter
-	// is used; every existing file and protected child directory is explicit.
+	// Descendants first, roots last. SetSecurityInfo is used only on the
+	// MAXIMUM_ALLOWED handles from openMediaObject, suppressing propagation;
+	// every existing file and protected child directory is explicit.
 	for i := len(p) - 1; i >= 0; i-- {
 		node := &p[i]
 		if err = checkObject(node.handle, node.dir); err != nil {
@@ -308,26 +371,53 @@ func (p mediaPlan) apply(grant bool) (err error) {
 			return getErr
 		}
 		if actual.String() != node.after.String() {
-			return errors.New("media descriptor was not preserved as expected; administrator must review approved folders")
+			beforeControl, _, _ := node.before.Control()
+			wantControl, _, _ := node.after.Control()
+			gotControl, _, _ := actual.Control()
+			// Do not log account SIDs or pathnames from a user's descriptors.
+			return fmt.Errorf("media descriptor %d was not preserved (control before=%#x expected=%#x actual=%#x); administrator must review approved folders",
+				i, beforeControl, wantControl, gotControl)
+		}
+	}
+	// A successful per-object write must not subsequently be changed by a
+	// parent's inheritable ACE. Retain the full-descriptor assertion, not
+	// merely an effective-access check.
+	for _, node := range p {
+		actual, getErr := windows.GetSecurityInfo(node.handle, windows.SE_FILE_OBJECT, readControl)
+		if getErr != nil {
+			return getErr
+		}
+		if actual.String() != node.after.String() {
+			return errors.New("media descriptor changed after its verified write; administrator must review approved folders")
 		}
 	}
 	return p.validateSnapshot()
 }
 
-var ntSetSecurityObject = windows.NewLazySystemDLL("ntdll.dll").NewProc("NtSetSecurityObject")
-
 func setMediaDACL(h windows.Handle, sd *windows.SECURITY_DESCRIPTOR) error {
-	// NtSetSecurityObject changes this kernel object only. Unlike
-	// SetNamedSecurityInfo/SetSecurityInfo on a directory, it does not walk
-	// child pathnames to propagate inheritable ACEs. The supplied descriptor
-	// preserves the old owner, group, DACL control flags and every old ACE;
-	// only DACL_SECURITY_INFORMATION is written (never owner/group/SACL).
-	status, _, _ := ntSetSecurityObject.Call(uintptr(h), uintptr(windows.DACL_SECURITY_INFORMATION), uintptr(unsafe.Pointer(sd)))
-	runtime.KeepAlive(sd)
-	if status != 0 {
-		return windows.NTStatus(status)
+	// PRECONDITION: h comes from openMediaObject(grant=true), whose access
+	// request includes MAXIMUM_ALLOWED (plus synchronous I/O's required
+	// SYNCHRONIZE). SetSecurityInfo documents that these handles do not
+	// propagate ACEs to existing children:
+	// https://learn.microsoft.com/windows/win32/api/aclapi/nf-aclapi-setsecurityinfo
+	// Raw NtSetSecurityObject did NOT meet that invariant in native testing.
+	// No fallback to a path setter or an ordinary WRITE_DAC handle is safe.
+	acl, _, err := sd.DACL()
+	if err != nil || acl == nil || !sd.IsValid() {
+		return errors.New("refusing invalid media DACL")
 	}
-	return nil
+	control, _, err := sd.Control()
+	if err != nil {
+		return err
+	}
+	info := windows.SECURITY_INFORMATION(windows.DACL_SECURITY_INFORMATION)
+	if control&windows.SE_DACL_PROTECTED != 0 {
+		info |= windows.PROTECTED_DACL_SECURITY_INFORMATION
+	}
+	// Do not request UNPROTECTED_DACL_SECURITY_INFORMATION: changing the
+	// inheritance policy is not part of this grant. Only an existing
+	// protected state is restated; owner/group/SACL are never written.
+	return windows.SetSecurityInfo(h, windows.SE_FILE_OBJECT, info, nil, nil, acl, nil)
 }
 
 func mediaDescriptorWithGrant(sd *windows.SECURITY_DESCRIPTOR, dir bool) (*windows.SECURITY_DESCRIPTOR, bool, error) {

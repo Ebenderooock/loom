@@ -37,6 +37,21 @@ func testMediaHandles(t *testing.T, path string, grant bool) []windows.Handle {
 	return append(parents, h)
 }
 
+// Failure diagnostics use disposable fixture descriptors only, never real
+// installer inputs. Keep exact SDDL/control differences visible in native CI.
+func logMediaDescriptors(t *testing.T, plan mediaPlan) {
+	t.Helper()
+	for i, node := range plan {
+		actual, err := windows.GetSecurityInfo(node.handle, windows.SE_FILE_OBJECT, readControl)
+		if err != nil {
+			t.Logf("media[%d] descriptor query failed: %v", i, err)
+			continue
+		}
+		t.Logf("media[%d] directory=%v before=%s expected=%s actual=%s",
+			i, node.dir, node.before.String(), node.after.String(), actual.String())
+	}
+}
+
 func aclBytes(t *testing.T, sd *windows.SECURITY_DESCRIPTOR) [][]byte {
 	t.Helper()
 	acl, _, err := sd.DACL()
@@ -116,8 +131,27 @@ func TestExistingMediaTreeReceivesScopedGrant(t *testing.T) {
 	if err := os.Mkdir(child, 0o700); err != nil {
 		t.Fatal(err)
 	}
+	protected := filepath.Join(root, "Protected")
+	if err := os.Mkdir(protected, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// A protected child still requires its own approved grant, without
+	// removing protection or converting its original inherited ACEs.
+	childACL, _, err := testNamedSD(t, protected).DACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := windows.SetNamedSecurityInfo(protected, windows.SE_FILE_OBJECT,
+		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION,
+		nil, nil, childACL, nil); err != nil {
+		t.Fatal(err)
+	}
 	file := filepath.Join(child, "episode.mkv")
 	if err := os.WriteFile(file, []byte("media sentinel"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	protectedFile := filepath.Join(protected, "protected.mkv")
+	if err := os.WriteFile(protectedFile, []byte("protected media sentinel"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	outsideBefore := testNamedSD(t, outside).String()
@@ -128,16 +162,22 @@ func TestExistingMediaTreeReceivesScopedGrant(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer plan.close()
-	if len(plan) != 3 {
-		t.Fatalf("expected folder, child folder and file; got %d", len(plan))
+	plan[0].parent, plan[0].name = handles[len(handles)-2], filepath.Base(root)
+	if len(plan) != 5 {
+		t.Fatalf("expected root, unprotected/protected child folders and files; got %d", len(plan))
 	}
 	if err := plan.apply(true); err != nil {
+		logMediaDescriptors(t, plan)
 		t.Fatal(err)
 	}
 	for _, node := range plan {
 		got, err := windows.GetSecurityInfo(node.handle, windows.SE_FILE_OBJECT, readControl)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if got.String() != node.after.String() {
+			logMediaDescriptors(t, plan)
+			t.Fatal("selected object's full descriptor changed after its verified write")
 		}
 		if _, changed, err := mediaDescriptorWithGrant(got, node.dir); err != nil || changed {
 			t.Fatalf("selected object lacks grant: changed=%v err=%v", changed, err)
@@ -149,6 +189,9 @@ func TestExistingMediaTreeReceivesScopedGrant(t *testing.T) {
 	if data, err := os.ReadFile(file); err != nil || string(data) != "media sentinel" {
 		t.Fatalf("media contents changed: %q, %v", data, err)
 	}
+	if data, err := os.ReadFile(protectedFile); err != nil || string(data) != "protected media sentinel" {
+		t.Fatalf("protected media contents changed: %q, %v", data, err)
+	}
 }
 
 func TestMediaNativeSetterDoesNotPropagate(t *testing.T) {
@@ -157,9 +200,19 @@ func TestMediaNativeSetterDoesNotPropagate(t *testing.T) {
 	if err := os.WriteFile(child, []byte("unchanged"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	victim := filepath.Join(outside, "unapproved.txt")
+	if err := os.WriteFile(victim, []byte("outside sentinel"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(victim, filepath.Join(root, "hardlinked.txt")); err != nil {
+		t.Fatal(err)
+	}
 	childBefore, outsideBefore := testNamedSD(t, child).String(), testNamedSD(t, outside).String()
+	victimBefore := testNamedSD(t, victim).String()
 	// If symlinks are available, also prove the setter does not follow them.
-	_ = os.Symlink(outside, filepath.Join(root, "linked"))
+	if err := os.Symlink(outside, filepath.Join(root, "linked")); err != nil {
+		t.Logf("symlink probe unavailable (ordinary child and hardlink probes remain active): %v", err)
+	}
 	handles := testMediaHandles(t, root, true)
 	defer closeHandles(handles)
 	h := handles[len(handles)-1]
@@ -174,8 +227,22 @@ func TestMediaNativeSetterDoesNotPropagate(t *testing.T) {
 	if err := setMediaDACL(h, updated); err != nil {
 		t.Fatal(err)
 	}
-	if testNamedSD(t, child).String() != childBefore || testNamedSD(t, outside).String() != outsideBefore {
-		t.Fatal("native object-only ACL write propagated to existing children or a linked target")
+	actual, err := windows.GetSecurityInfo(h, windows.SE_FILE_OBJECT, readControl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if actual.String() != updated.String() {
+		t.Errorf("root descriptor not preserved: before=%s expected=%s actual=%s",
+			sd.String(), updated.String(), actual.String())
+	}
+	if got := testNamedSD(t, child).String(); got != childBefore {
+		t.Errorf("setter propagated to existing child: before=%s actual=%s", childBefore, got)
+	}
+	if got := testNamedSD(t, outside).String(); got != outsideBefore {
+		t.Errorf("setter followed directory link: before=%s actual=%s", outsideBefore, got)
+	}
+	if got := testNamedSD(t, victim).String(); got != victimBefore {
+		t.Errorf("setter propagated through hardlink: before=%s actual=%s", victimBefore, got)
 	}
 	future := filepath.Join(root, "future.txt")
 	if err := os.WriteFile(future, nil, 0o600); err != nil {
@@ -292,11 +359,42 @@ func TestMediaRollbackPreservesConcurrentRootEdit(t *testing.T) {
 	if err := plan.apply(true); err == nil {
 		t.Fatal("grant accepted an ACL changed after snapshot")
 	}
-	if testNamedSD(t, file).String() != fileBefore {
-		t.Fatal("failed grant did not roll back its own child ACL")
+	if got := testNamedSD(t, file).String(); got != fileBefore {
+		logMediaDescriptors(t, plan)
+		t.Fatalf("failed grant did not roll back its own child ACL: before=%s actual=%s", fileBefore, got)
 	}
-	if testNamedSD(t, root).String() != concurrentRoot {
-		t.Fatal("rollback overwrote an unrelated root ACL edit")
+	if got := testNamedSD(t, root).String(); got != concurrentRoot {
+		t.Fatalf("rollback overwrote an unrelated root ACL edit: expected=%s actual=%s", concurrentRoot, got)
+	}
+}
+
+func TestMediaDataHandlesPinFilesInBothModes(t *testing.T) {
+	for _, grant := range []bool{false, true} {
+		t.Run(map[bool]string{false: "maintenance", true: "grant"}[grant], func(t *testing.T) {
+			root, outside := t.TempDir(), t.TempDir()
+			file := filepath.Join(root, "pinned.mkv")
+			if err := os.WriteFile(file, []byte("unchanged"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			handles := testMediaHandles(t, root, grant)
+			defer closeHandles(handles)
+			h, err := openMediaRelative(handles[len(handles)-1], filepath.Base(file), false, grant)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer windows.CloseHandle(h)
+			access, err := mediaGrantedAccess(h)
+			if err != nil || access&windows.FILE_READ_DATA == 0 {
+				t.Fatalf("file is not pinned with data-read access: access=%#x err=%v", access, err)
+			}
+			if err := os.Rename(file, filepath.Join(outside, "moved.mkv")); err == nil {
+				t.Fatal("pinned file was moved outside its approved root")
+			}
+			if writer, err := os.OpenFile(file, os.O_WRONLY, 0); err == nil {
+				_ = writer.Close()
+				t.Fatal("pinned file accepted a concurrent data writer")
+			}
+		})
 	}
 }
 
