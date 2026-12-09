@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Offer a dedicated virtual service account, LocalService, advanced LocalSystem
   or real-user accounts, and per-user Windows tray mode. Test installers leave
   media-folder permissions unchanged; service-account access must be set manually.
+- Import Spotify playlist tracks into a music library using conservative
+  MusicBrainz matching and encrypted Spotify credentials.
 - Import movies and series from an enabled Plex connection's watchlist, with
   separate lists for each media type.
 - Compare indexer search yield, matching, download completion, and import
