@@ -42,8 +42,11 @@ function Get-MsiProperty([string]$Path, [string]$Name) {
     return $value
 }
 function Invoke-Msi([string[]]$Arguments, [bool]$ExpectSuccess = $true) {
+    $log = Join-Path $OutputDirectory ("msi-" + [Guid]::NewGuid().ToString('N') + '.log')
+    $Arguments += @('/L*v', "`"$log`"")
     $result = Start-Process -FilePath "$env:SystemRoot\System32\msiexec.exe" -ArgumentList $Arguments -Wait -PassThru
     if (($result.ExitCode -eq 0) -ne $ExpectSuccess) {
+        if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 80 | Write-Host }
         throw "Unexpected msiexec exit code $($result.ExitCode) for $($Arguments -join ' ')"
     }
 }

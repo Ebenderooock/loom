@@ -148,3 +148,69 @@ func TestPinnedDirectoryCannotBeReplaced(t *testing.T) {
 		t.Fatalf("rename after releasing handle: %v", err)
 	}
 }
+
+// Exercise the real NT API for both directory and file options. In particular,
+// FILE_DIRECTORY_FILE | FILE_OPEN_NO_RECALL fails before any path/ACL policy
+// checks, so testing only refusal paths or cross-compiling cannot catch it.
+func TestOpenRelativeNativeOptions(t *testing.T) {
+	parent := t.TempDir()
+	handles, err := openParent(parent, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { closeHandles(handles) }()
+	parentHandle := handles[len(handles)-1]
+	for _, tc := range []struct {
+		name string
+		dir  bool
+	}{
+		{"directory", true},
+		{"file", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Create with a nil descriptor to inherit the temporary directory's
+			// ACL; this low-level API test does not require setting SYSTEM owner.
+			h, err := openRelative(parentHandle, tc.name, tc.dir, true, false, nil)
+			if err != nil {
+				t.Fatalf("exclusive create: %v", err)
+			}
+			defer windows.CloseHandle(h)
+			if err := checkObject(h, tc.dir); err != nil {
+				t.Fatalf("created object: %v", err)
+			}
+			if !tc.dir {
+				var written uint32
+				if err := windows.WriteFile(h, []byte("preserve"), &written, nil); err != nil || written != 8 {
+					t.Fatalf("write new file: wrote %d, error %v", written, err)
+				}
+			}
+			duplicate, err := openRelative(parentHandle, tc.name, tc.dir, true, false, nil)
+			if err == nil {
+				windows.CloseHandle(duplicate)
+				t.Fatal("exclusive create accepted an existing object")
+			}
+			if !errors.Is(err, windows.STATUS_OBJECT_NAME_COLLISION) {
+				t.Fatalf("exclusive create collision: %v", err)
+			}
+			existing, err := openRelative(parentHandle, tc.name, tc.dir, false, false, nil)
+			if err != nil {
+				t.Fatalf("open existing: %v", err)
+			}
+			defer windows.CloseHandle(existing)
+			if err := checkObject(existing, tc.dir); err != nil {
+				t.Fatalf("existing object: %v", err)
+			}
+			// Type enforcement must remain in the native open, not be relaxed
+			// merely to avoid incompatible directory options.
+			wrongType, err := openRelative(parentHandle, tc.name, !tc.dir, false, false, nil)
+			if err == nil {
+				windows.CloseHandle(wrongType)
+				t.Fatal("native open accepted the wrong object type")
+			}
+		})
+	}
+	b, err := os.ReadFile(filepath.Join(parent, "file"))
+	if err != nil || string(b) != "preserve" {
+		t.Fatalf("reopening modified file: %q, %v", b, err)
+	}
+}

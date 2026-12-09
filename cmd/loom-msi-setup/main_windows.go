@@ -119,15 +119,20 @@ func openRelative(parent windows.Handle, name string, dir, create, write bool, s
 		Attributes: windows.OBJ_CASE_INSENSITIVE | windows.OBJ_DONT_REPARSE, SecurityDescriptor: sd}
 	oa.Length = uint32(unsafe.Sizeof(oa))
 	access := uint32(windows.FILE_READ_ATTRIBUTES | windows.READ_CONTROL | windows.SYNCHRONIZE)
-	options := uint32(windows.FILE_OPEN_REPARSE_POINT | windows.FILE_OPEN_NO_RECALL | windows.FILE_SYNCHRONOUS_IO_NONALERT)
+	options := uint32(windows.FILE_OPEN_REPARSE_POINT | windows.FILE_SYNCHRONOUS_IO_NONALERT)
 	if dir {
+		// FILE_OPEN_NO_RECALL is not compatible with FILE_DIRECTORY_FILE:
+		// NtCreateFile rejects that combination with STATUS_INVALID_PARAMETER.
+		// Keep no-follow semantics for directories and validate their attributes
+		// through the returned, pinned handle before using them as parents.
+		// https://learn.microsoft.com/windows-hardware/drivers/ddi/ntifs/nf-ntifs-ntcreatefile
 		options |= windows.FILE_DIRECTORY_FILE
 		access |= windows.FILE_GENERIC_READ | windows.FILE_GENERIC_EXECUTE
 		if create || write {
 			access |= windows.FILE_GENERIC_WRITE
 		}
 	} else {
-		options |= windows.FILE_NON_DIRECTORY_FILE
+		options |= windows.FILE_NON_DIRECTORY_FILE | windows.FILE_OPEN_NO_RECALL
 		if create {
 			access |= windows.FILE_GENERIC_WRITE
 		}
