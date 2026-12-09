@@ -152,6 +152,10 @@ class WindowsMsiAuthoringTests(unittest.TestCase):
             permission = component.find("w:CreateFolder/w:PermissionEx", NS)
             self.assertEqual(permission.attrib["Condition"], component.attrib["Condition"])
 
+    def test_each_architecture_has_a_self_contained_payload(self):
+        media = self.root.find(".//w:MediaTemplate", NS)
+        self.assertEqual(media.attrib["EmbedCab"], "yes")
+
 
 if __name__ == "__main__":
     unittest.main()

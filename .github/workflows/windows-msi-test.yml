@@ -97,7 +97,10 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: windows-msi-UNSIGNED-TEST-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/msi-download/
+          path: |
+            ${{ runner.temp }}/msi-download/*.msi
+            ${{ runner.temp }}/msi-download/checksums.txt
+            ${{ runner.temp }}/msi-download/TEST-BUILD.txt
           if-no-files-found: error
           retention-days: 14
       - name: Write download instructions

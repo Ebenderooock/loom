@@ -2,6 +2,7 @@
      xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
   <Package Name="Loom" Manufacturer="Loom" Version="$(MsiVersion)"
            UpgradeCode="$(UpgradeCode)" Scope="perMachine">
+    <MediaTemplate EmbedCab="yes" />
     <MajorUpgrade Schedule="afterInstallExecute"
                   DowngradeErrorMessage="A newer Loom MSI is already installed." />
     <Feature Id="Main" Title="Loom" Level="1" AllowAbsent="no" AllowAdvertise="no">
