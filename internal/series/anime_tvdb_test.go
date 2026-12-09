@@ -3,6 +3,10 @@ package series
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
 	"testing"
 	"time"
 )
@@ -190,3 +194,107 @@ func TestResolveTVDBID_PrefersStored(t *testing.T) {
 }
 
 func ptr(s string) *string { return &s }
+
+func TestDetectSeriesType(t *testing.T) {
+	cases := []struct {
+		name    string
+		details map[string]interface{}
+		want    SeriesType
+	}{
+		{"japanese animation", map[string]interface{}{"original_language": "ja", "genres": []interface{}{map[string]interface{}{"id": float64(16), "name": "Animation"}}}, TypeAnime},
+		{"jp origin", map[string]interface{}{"origin_country": []interface{}{"JP"}, "genres": []interface{}{map[string]interface{}{"name": "Animation"}}}, TypeAnime},
+		{"western animation", map[string]interface{}{"original_language": "en", "genres": []interface{}{map[string]interface{}{"id": float64(16)}}}, TypeStandard},
+		{"japanese live action", map[string]interface{}{"original_language": "ja", "genres": []interface{}{map[string]interface{}{"id": float64(18)}}}, TypeStandard},
+	}
+	for _, tc := range cases {
+		if got := detectSeriesType(tc.details); got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+// soloLevelingTMDB serves TMDB's single 25-episode season plus the "Seasons"
+// production episode group that splits it into S1 (12) + S2 (13).
+func soloLevelingTMDB(r *http.Request) (*http.Response, error) {
+	body := `{"name":"Solo Leveling","first_air_date":"2024-01-07","original_language":"ja",
+		"genres":[{"id":16,"name":"Animation"}],"seasons":[{"season_number":1,"episode_count":25}]}`
+	switch {
+	case strings.HasSuffix(r.URL.Path, "/episode_groups"):
+		body = `{"results":[
+			{"id":"airdate","type":1,"group_count":2},
+			{"id":"prod","type":6,"group_count":2}]}`
+	case strings.HasSuffix(r.URL.Path, "/episode_group/prod"):
+		var s1, s2 []string
+		for i := 0; i < 12; i++ {
+			s1 = append(s1, fmt.Sprintf(`{"name":"S1 %d","order":%d}`, i+1, i))
+		}
+		for i := 0; i < 13; i++ {
+			s2 = append(s2, fmt.Sprintf(`{"name":"S2 %d","order":%d}`, i+1, i))
+		}
+		body = `{"groups":[
+			{"name":"Season 2 -Arise from the Shadow-","order":2,"episodes":[` + strings.Join(s2, ",") + `]},
+			{"name":"Season 1","order":1,"episodes":[` + strings.Join(s1, ",") + `]}]}`
+	case strings.Contains(r.URL.Path, "/episode_group/"):
+		return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(strings.NewReader("{}")), Header: make(http.Header)}, nil
+	case strings.Contains(r.URL.Path, "/season/"):
+		var eps []string
+		for i := 1; i <= 25; i++ {
+			eps = append(eps, fmt.Sprintf(`{"episode_number":%d}`, i))
+		}
+		body = `{"episodes":[` + strings.Join(eps, ",") + `]}`
+	}
+	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
+}
+
+func TestAddSeries_AnimeWithoutTVDBUsesTMDBSeasonGroup(t *testing.T) {
+	repo := newMockRepo()
+	svc := NewService(repo, "").(*service)
+	svc.httpClient = &http.Client{Transport: airingFixtureTransport(soloLevelingTMDB)}
+
+	sr, err := svc.AddSeries(context.Background(), &AddSeriesRequest{TMDBID: "127532"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sr.SeriesType != TypeAnime {
+		t.Fatalf("expected auto-detected anime, got %q", sr.SeriesType)
+	}
+	seasons := repo.seasons[sr.ID]
+	if len(seasons) != 2 {
+		t.Fatalf("expected 2 seasons from TMDB episode group, got %d", len(seasons))
+	}
+	s2 := 0
+	for _, e := range repo.episodes[sr.ID] {
+		if strings.HasSuffix(e.SeasonID, "-s02") {
+			s2++
+		}
+	}
+	if s2 != 13 {
+		t.Fatalf("expected 13 season 2 episodes, got %d", s2)
+	}
+}
+
+func TestRefreshSeries_StandardKeepsTMDBDefaultSeasons(t *testing.T) {
+	repo := newMockRepo()
+	svc := NewService(repo, "").(*service)
+	svc.httpClient = &http.Client{Transport: airingFixtureTransport(soloLevelingTMDB)}
+	ctx := context.Background()
+
+	sr, err := svc.AddSeries(ctx, &AddSeriesRequest{TMDBID: "127532", SeriesType: "standard"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(repo.seasons[sr.ID]); n != 1 {
+		t.Fatalf("standard series should keep TMDB's single season, got %d", n)
+	}
+
+	sr.SeriesType = TypeAnime
+	if err := svc.UpdateSeries(ctx, sr); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.RefreshSeries(ctx, sr.ID); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(repo.seasons[sr.ID]); n != 2 {
+		t.Fatalf("anime refresh should split into 2 seasons, got %d", n)
+	}
+}

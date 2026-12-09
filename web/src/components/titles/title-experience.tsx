@@ -307,7 +307,7 @@ function AddTitleSettings({
   const [monitorChoice, setMonitor] = useState<string>();
   const [search, setSearch] = useState(defaults?.search_on_add ?? true);
   const [seasonFolder, setSeasonFolder] = useState(true);
-  const [seriesType, setSeriesType] = useState("standard");
+  const [seriesType, setSeriesType] = useState("auto");
   const [pending, setPending] = useState(false);
   const [persisted, setPersisted] = useState(false);
   const [completed, setCompleted] = useState(false);
@@ -528,10 +528,13 @@ function AddTitleSettings({
                   label="Series type"
                   value={seriesType}
                   onChange={setSeriesType}
-                  options={["standard", "daily", "anime"].map((id) => ({
-                    id,
-                    name: id,
-                  }))}
+                  options={[
+                    { id: "auto", name: "auto-detect" },
+                    ...["standard", "daily", "anime"].map((id) => ({
+                      id,
+                      name: id,
+                    })),
+                  ]}
                 />
                 <SelectField
                   label="Monitor"

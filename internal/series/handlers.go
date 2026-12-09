@@ -688,7 +688,9 @@ func updateSeries(svc Service) http.HandlerFunc {
 		if req.Status != nil {
 			sr.Status = SeriesStatus(*req.Status)
 		}
+		typeChanged := false
 		if req.SeriesType != nil {
+			typeChanged = SeriesType(*req.SeriesType) != sr.SeriesType
 			sr.SeriesType = SeriesType(*req.SeriesType)
 		}
 		if req.MonitoringStatus != nil {
@@ -707,6 +709,16 @@ func updateSeries(svc Service) http.HandlerFunc {
 		if err := svc.UpdateSeries(r.Context(), sr); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
+		}
+
+		// Season segmentation depends on the type (anime uses release-style
+		// seasons), so rebuild seasons and episodes when it changes.
+		if typeChanged && sr.TMDBID != nil && *sr.TMDBID != "" {
+			go func(ctx context.Context, id string) {
+				if err := svc.RefreshSeries(ctx, id); err != nil {
+					slog.WarnContext(ctx, "series: refresh after type change failed", "series_id", id, "error", err)
+				}
+			}(context.WithoutCancel(r.Context()), sr.ID)
 		}
 
 		w.Header().Set("Content-Type", "application/json")
