@@ -49,14 +49,6 @@ function Get-MsiProperty([string]$Path, [string]$Name) {
         foreach ($com in @($record, $view, $db)) {
             if ($null -ne $com) { $null = [Runtime.InteropServices.Marshal]::FinalReleaseComObject($com) }
         }
-        function Get-AceFingerprints($Acl) {
-            $raw = [Security.AccessControl.RawSecurityDescriptor]::new($Acl.Sddl)
-            foreach ($ace in $raw.DiscretionaryAcl) {
-                $bytes = New-Object byte[] $ace.BinaryLength
-                $ace.GetBinaryForm($bytes, 0)
-                [Convert]::ToBase64String($bytes)
-            }
-        }
     }
 }
 function Invoke-Msi([string[]]$Arguments, [bool]$ExpectSuccess = $true) {
@@ -159,8 +151,8 @@ try {
         if (Test-Path -LiteralPath $base) { [System.IO.Directory]::Delete($base) }
         Remove-Item -LiteralPath $initialVictim -Recurse -Force
     }
-    # Existing real-world-shaped trees need no manual service-account grants.
-    # Include a protected child to ensure it is not missed by inheritance.
+    # This test MSI deliberately leaves media access to the administrator.
+    # Include a protected child and require every media descriptor unchanged.
     $mediaChild = Join-Path $library 'Series'
     $mediaFile = Join-Path $mediaChild 'episode.mkv'
     New-Item -ItemType Directory -Path $downloads, $library, $mediaChild -Force | Out-Null
@@ -170,11 +162,7 @@ try {
     Set-Acl -LiteralPath $mediaChild -AclObject $protectedMediaAcl
     $mediaBefore = @{}
     foreach ($path in @($downloads, $library, $mediaChild, $mediaFile)) {
-        $acl = Get-Acl -LiteralPath $path
-        $mediaBefore[$path] = @{
-            Owner = $acl.Owner; Group = $acl.Group; Protected = $acl.AreAccessRulesProtected
-            Aces = @(Get-AceFingerprints $acl)
-        }
+        $mediaBefore[$path] = (Get-Acl -LiteralPath $path).Sddl
     }
     $mediaHash = (Get-FileHash -LiteralPath $mediaFile).Hash
     Invoke-Msi @('/i', "`"$first`"", '/qn', '/norestart')
@@ -189,16 +177,10 @@ try {
     foreach ($path in @($install, $base, $downloads, $library, $mediaChild, $mediaFile, (Join-Path $base 'config'), (Join-Path $base 'data'), (Join-Path $base 'logs'))) {
         $acl = Get-Acl -LiteralPath $path
         if ($mediaBefore.ContainsKey($path)) {
-            $before = $mediaBefore[$path]
-            if ($before.Owner -ne $acl.Owner -or $before.Group -ne $acl.Group -or
-                $before.Protected -ne $acl.AreAccessRulesProtected) {
-                throw 'Existing media owner, group or ACL protection changed.'
-            }
-            $afterAces = @(Get-AceFingerprints $acl)
-            foreach ($ace in $before.Aces) {
-                if ($afterAces -notcontains $ace) { throw 'Existing media ACE was rewritten or removed.' }
-            }
-        } elseif (-not $acl.AreAccessRulesProtected) { throw "Unprotected ACL: $path" }
+            if ($mediaBefore[$path] -cne $acl.Sddl) { throw 'Installer changed a media descriptor.' }
+            continue
+        }
+        if (-not $acl.AreAccessRulesProtected) { throw "Unprotected ACL: $path" }
         $expectedSID = if ($path -eq $install) { 'S-1-5-11' } else { $virtualSID }
         $ls = $acl.Access | Where-Object { $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value -eq $expectedSID }
         if (-not $ls) { throw "Selected identity ACE missing: $path" }
@@ -207,8 +189,7 @@ try {
         }
     }
     if ((Get-FileHash -LiteralPath $mediaFile).Hash -ne $mediaHash) { throw 'Installer changed existing media content.' }
-    # Links under an approved root must not broaden grants to their targets.
-    # These probes are maintenance operations: never silently re-ACL a target.
+    # Maintenance must also leave media and outside link targets untouched.
     $outsideMedia = Join-Path $env:RUNNER_TEMP ("loom-msi-outside-$testSuffix")
     New-Item -ItemType Directory -Path $outsideMedia | Out-Null
     $outsideFile = Join-Path $outsideMedia 'outside.txt'
@@ -219,14 +200,14 @@ try {
     $hardlink = Join-Path $library 'outside-hardlink.txt'
     try {
         New-Item -ItemType Junction -Path $escape -Target $outsideMedia | Out-Null
-        Invoke-Msi @('/fa', "`"$first`"", '/qn', '/norestart') $false
+        Invoke-Msi @('/fa', "`"$first`"", '/qn', '/norestart')
         [IO.Directory]::Delete($escape)
         New-Item -ItemType HardLink -Path $hardlink -Target $outsideFile | Out-Null
-        Invoke-Msi @('/fa', "`"$first`"", '/qn', '/norestart') $false
+        Invoke-Msi @('/fa', "`"$first`"", '/qn', '/norestart')
         Remove-Item -LiteralPath $hardlink
         if ((Get-Acl -LiteralPath $outsideMedia).Sddl -cne $outsideFolderSD -or
             (Get-Acl -LiteralPath $outsideFile).Sddl -cne $outsideFileSD) {
-            throw 'Refused media links changed permissions outside approved roots.'
+            throw 'Maintenance changed permissions on a media link target.'
         }
     } finally {
         if (Test-Path -LiteralPath $escape) { [IO.Directory]::Delete($escape) }
@@ -236,15 +217,6 @@ try {
     # Refuse mode and approved-folder changes instead of silently adopting them.
     Invoke-Msi @('/fa', "`"$first`"", '/qn', '/norestart', 'LOOM_MODE=localservice') $false
     Invoke-Msi @('/fa', "`"$first`"", '/qn', '/norestart', 'LOOM_DOWNLOAD=C:\') $false
-    $mediaAcl = Get-Acl -LiteralPath $downloads
-    try {
-        $badMediaAcl = Get-Acl -LiteralPath $downloads
-        $badMediaAcl.Access | Where-Object {
-            $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value -eq $virtualSID
-        } | ForEach-Object { $null = $badMediaAcl.RemoveAccessRuleSpecific($_) }
-        Set-Acl -LiteralPath $downloads -AclObject $badMediaAcl
-        Invoke-Msi @('/fa', "`"$first`"", '/qn', '/norestart') $false
-    } finally { Set-Acl -LiteralPath $downloads -AclObject $mediaAcl }
     $exe = Join-Path $install 'loom.exe'
     $exeHash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
     $installAcl = Get-Acl -LiteralPath $install
@@ -322,7 +294,7 @@ try {
     # A fresh install over preserved data must refuse it without modification.
     Invoke-Msi @('/i', "`"$stable`"", '/qn', '/norestart') $false
     if ((Get-FileHash $config -Algorithm SHA256).Hash -ne $configHash) { throw 'Refused reinstall changed retained configuration.' }
-    Remove-Item -LiteralPath $base, $downloads, $library -Recurse -Force
+    Remove-Item -LiteralPath $base -Recurse -Force
     # Explicit advanced built-ins must survive maintenance without switching to
     # the default virtual account. These are isolated fresh installs.
     foreach ($choice in @(
@@ -359,11 +331,11 @@ try {
             $null = New-LocalUser -Name $user -Password $secure -Description 'MSI ephemeral existing-account sentinel'
             $before = Get-LocalUser -Name $user
         }
-        # Also prove new-user mode grants access to pre-existing media rather
-        # than requiring the user to pre-grant a not-yet-created identity.
+        # Account creation must not grant access to existing media.
         New-Item -ItemType Directory -Path $downloads, $library | Out-Null
         $existingUserMedia = Join-Path $library 'existing.mkv'
         Set-Content -LiteralPath $existingUserMedia -Value 'existing user media sentinel'
+        $existingUserMediaSD = (Get-Acl -LiteralPath $existingUserMedia).Sddl
         $ui = $installer.UILevel
         try {
             $installer.UILevel = 2
@@ -378,12 +350,8 @@ try {
         Wait-Ready
         Assert-InstalledService $Amd64Binary $products[0] '' ".\$user"
         $after = Get-LocalUser -Name $user
-        $mediaRules = (Get-Acl -LiteralPath $existingUserMedia).Access | Where-Object {
-            $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -eq $after.SID.Value
-        }
-        if (-not $mediaRules -or
-            -not ($mediaRules.FileSystemRights -band [Security.AccessControl.FileSystemRights]::Modify)) {
-            throw 'Real service user did not receive access to existing media.'
+        if ((Get-Acl -LiteralPath $existingUserMedia).Sddl -cne $existingUserMediaSD) {
+            throw 'Real-user service installation changed media permissions.'
         }
         $admins = Get-LocalGroupMember -SID 'S-1-5-32-544'
         if ($admins | Where-Object { $_.SID -eq $after.SID }) { throw 'Service test user is an administrator.' }
@@ -424,7 +392,7 @@ try {
     if ((Test-Path -LiteralPath $base) -or (Test-Path -LiteralPath $shortcut)) {
         throw 'Tray removal left machine data or a shortcut.'
     }
-    Write-Host 'PASS: selected-identity MSI lifecycle, scoped folder checks, tray MSI boundary and preserved-data uninstall. Domain policy and ordinary-user tray GUI require separate native acceptance.'
+    Write-Host 'PASS: selected-identity MSI lifecycle, unchanged media permissions, tray MSI boundary and preserved-data uninstall. Domain policy and ordinary-user tray GUI require separate native acceptance.'
 } finally {
     foreach ($product in $products) {
         $process = Start-Process -FilePath "$env:SystemRoot\System32\msiexec.exe" -ArgumentList @('/x', $product, '/qn', '/norestart') -Wait -PassThru

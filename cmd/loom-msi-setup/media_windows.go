@@ -4,8 +4,6 @@ package main
 
 import (
 	"errors"
-	"fmt"
-	"path/filepath"
 	"strings"
 
 	"golang.org/x/sys/windows"
@@ -35,50 +33,4 @@ func validateMediaLocations(o installOptions) error {
 		return errors.New("download and library folders must not contain each other")
 	}
 	return nil
-}
-
-// Consent covers exactly these two rooted trees. Pin both complete trees before
-// changing any existing ACL. Never use path-based recursive ACL propagation:
-// every descendant is opened relative to its pinned parent without following
-// reparse points, and each approved object's DACL is set independently.
-// Maintenance is read-only, including all existing descendants.
-func prepareMedia(o installOptions, initialize bool) error {
-	if err := validateMediaLocations(o); err != nil {
-		return err
-	}
-	var ancestors []windows.Handle
-	var roots []windows.Handle
-	var rootParents []windows.Handle
-	defer func() { closeHandles(ancestors) }()
-	defer func() { closeHandles(roots) }()
-	for _, path := range []string{o.download, o.library} {
-		handles, err := openParent(filepath.Dir(path), initialize)
-		if err != nil {
-			return fmt.Errorf("media parent must already exist and be safe: %w", err)
-		}
-		ancestors = append(ancestors, handles...)
-		parent := handles[len(handles)-1]
-		h, err := openMediaRelative(parent, filepath.Base(path), true, initialize)
-		if initialize && errors.Is(err, windows.STATUS_OBJECT_NAME_NOT_FOUND) {
-			sd, sdErr := windows.SecurityDescriptorFromString(managedSDDL(true))
-			if sdErr != nil {
-				return sdErr
-			}
-			h, err = openMediaObject(parent, filepath.Base(path), true, true, true, sd)
-		}
-		if err != nil {
-			return fmt.Errorf("selected media folder: %w; close media apps and choose dedicated, safe NTFS folders", err)
-		}
-		roots = append(roots, h)
-		rootParents = append(rootParents, parent)
-	}
-	plan, err := snapshotMedia(roots, initialize)
-	if err != nil {
-		return err
-	}
-	defer plan.close()
-	for i, path := range []string{o.download, o.library} {
-		plan[i].parent, plan[i].name = rootParents[i], filepath.Base(path)
-	}
-	return plan.apply(initialize)
 }

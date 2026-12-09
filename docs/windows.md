@@ -62,43 +62,25 @@ not an automatic updater feature.
 
 For each service install, select **two separate dedicated local NTFS folders**:
 one for downloads and one for the library (for example `C:\Media\Downloads` and
-`C:\Media\Movies`). **Existing folders are supported without manual ACL grants**,
-including with a newly created service user. Explicit consent covers both roots
-and their contents, including protected child folders. A missing final folder
-can also be created; its parent must already exist.
+`C:\Media\Movies`). **This test MSI does not create media folders, inspect their
+contents, or change their permissions**, during install or maintenance.
+Automatic media-permission setup is excluded pending a separately validated
+implementation. The wizard explicitly acknowledges this limitation.
 
-Setup opens both complete trees handle-relatively without following links and
-keeps every object pinned. It preserves ownership, group, ACL protection and
-all existing ACEs, adding only Modify for the chosen identity. Directory grants
-are inheritable for future children; existing descendants each receive their
-own handle-only `SetSecurityInfo` DACL update on a handle opened with
-`MAXIMUM_ALLOWED`, the API's documented nonpropagating case. Required access
-rights, including data-read access needed for file sharing locks, are checked
-on the returned handles. No elevated recursive path-based permission propagation
-is used. Reparse points, hardlinks, unexpected tree changes, non-NTFS objects,
-and unsupported/deny ACLs are refused, not bypassed. The safety scan is bounded
-to 100,000 total objects across the two roots. **Close download clients, media
-apps (including readers) and ACL editors first**.
+An administrator must create the folders if necessary and grant the chosen
+service identity **Modify** on the downloads/library folders and managed files.
+For the default virtual account, choose `NT SERVICE\Loom` in the folder's
+Security settings after installation. For LocalService choose
+`NT AUTHORITY\LocalService`; for real users choose the configured account.
+LocalService is shared, so grant only the dedicated folders Loom should manage.
+LocalSystem is excessively privileged and does not bypass every deny,
+encryption or network-share restriction.
 
-**Native acceptance is pending:** the previous `NtSetSecurityObject` approach
-failed Windows tests for descriptor preservation, nonpropagation, file pinning
-and rollback. It must not be used. The replacement above retains those strict
-assertions and requires a passing native run before installer testing or release.
-
-Repair/upgrades inspect the approved trees read-only and refuse missing
-permissions instead of silently re-granting them. If a grant fails midway,
-setup attempts handle-only rollback of its changes; concurrent ACL edits or a
-rollback failure require administrator review of the approved folders. Later
-installer/application failures can retain previously approved grants. Uninstall
-keeps media, permissions and data, including after failed initialization.
-
-Drive roots, network shares, user profiles (including descendants), Windows,
-Program Files, ProgramData, short-name aliases, overlapping folder choices,
-and paths containing reparse points are refused. Setup never grants access
-across a whole drive or profile. These choices approve folder access, not
-automatic library creation: configure the same paths in Loom's first-run UI
-and your download client. Tray mode uses the signed-in user's existing access
-and skips all privileged folder provisioning.
+The selected paths are recorded as nonsecret installer choices, not configured
+as an application library: configure the same paths in Loom's first-run UI
+and your download client. Dedicated separate local paths are required by the
+wizard. Tray mode uses the signed-in user's existing permissions and does not
+require service-account grants.
 
 For noninteractive tests with passwordless service identities, pass
 `LOOM_MODE=virtual|localservice|localsystem`, `LOOM_DOWNLOAD`, `LOOM_LIBRARY`

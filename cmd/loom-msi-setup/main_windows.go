@@ -34,7 +34,7 @@ func main() {
 	o := installOptions{os.Args[2], os.Args[3], os.Args[4], os.Args[5]}
 	err := o.validate()
 	if err == nil && o.mode != "tray" && os.Args[6] != "1" {
-		err = errors.New("explicit folder permission approval is required")
+		err = errors.New("acknowledge that media folder permissions must be configured manually")
 	}
 	if err == nil && os.Args[1] == "preflight-existing" {
 		err = verifyInstallation(o)
@@ -59,9 +59,6 @@ func main() {
 		}
 		if err == nil {
 			err = setup(parent, os.Args[1] == "initialize")
-		}
-		if err == nil {
-			err = prepareMedia(o, os.Args[1] == "initialize")
 		}
 	}
 	if err != nil {

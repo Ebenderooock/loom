@@ -94,7 +94,7 @@
       <Dialog Id="LoomDownloadDlg" Width="370" Height="270" Title="Loom download access">
         <Control Id="Title" Type="Text" X="16" Y="15" Width="338" Height="24" Text="{\LoomHeading}Download folder" />
         <Control Id="Guide" Type="Text" X="16" Y="48" Width="338" Height="98"
-                 Text="Enter a dedicated local NTFS download folder, such as C:\Media\Downloads. Setup can use an existing folder or create a missing final folder. After your approval it grants the selected identity Modify on this folder and every safe existing child. Other permissions and ownership are preserved. Close download clients and media writers before continuing." />
+                 Text="Enter a dedicated local download folder, such as C:\Media\Downloads. This test installer does not create media folders or change their permissions. After installation, an administrator must give the selected service account Modify access to the folders and files Loom will manage." />
         <Control Id="Label" Type="Text" X="16" Y="155" Width="338" Height="17" Text="Download folder (absolute path)" />
         <Control Id="Folder" Type="Edit" X="16" Y="177" Width="338" Height="20" Property="LOOM_DOWNLOAD" />
         <Control Id="Back" Type="PushButton" X="172" Y="243" Width="56" Height="17" Text="Back">
@@ -110,12 +110,12 @@
       <Dialog Id="LoomLibraryDlg" Width="370" Height="270" Title="Loom library access">
         <Control Id="Title" Type="Text" X="16" Y="15" Width="338" Height="24" Text="{\LoomHeading}Library folder" />
         <Control Id="Guide" Type="Text" X="16" Y="48" Width="338" Height="84"
-                 Text="Choose a separate dedicated local NTFS library folder, such as C:\Media\Movies. Your approval includes files and protected child folders. Setup checks and pins every object, then grants access only through those handles. Linked files/folders, unsafe paths and complex deny ACLs are refused. No drive-wide or profile-wide permissions are changed." />
+                 Text="Choose a separate dedicated local library folder, such as C:\Media\Movies. Setup records these paths but does not inspect or modify media. Configure the same paths in Loom and your download client after installation. Tray mode instead uses the signed-in user's existing access." />
         <Control Id="Label" Type="Text" X="16" Y="140" Width="338" Height="17" Text="Library folder (absolute path)" />
         <Control Id="Folder" Type="Edit" X="16" Y="161" Width="338" Height="20" Property="LOOM_LIBRARY" />
         <Control Id="Approval" Type="CheckBox" X="16" Y="191" Width="338" Height="37"
                  Property="LOOM_FOLDER_APPROVAL" CheckBoxValue="1"
-                 Text="I approve Modify access on these two folders AND their contents, including protected child folders. I will configure the same paths in Loom and my download client." />
+                 Text="I understand that media permissions are not configured by this test installer and must be set explicitly for the selected service account." />
         <Control Id="Back" Type="PushButton" X="172" Y="243" Width="56" Height="17" Text="Back">
           <Publish Event="NewDialog" Value="LoomDownloadDlg" />
         </Control>

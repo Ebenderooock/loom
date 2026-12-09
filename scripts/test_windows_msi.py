@@ -92,7 +92,7 @@ class WindowsMsiAuthoringTests(unittest.TestCase):
         self.assertEqual(preflight_new.attrib["Before"], "PreflightExisting")
         self.assertEqual(preflight_existing.attrib["Before"], "VerifyData")
         self.assertIn('REMOVE ~= "ALL"', verify.attrib["Condition"])
-        # Account creation and service registration precede SID-based grants.
+        # Account creation precedes private ProgramData initialization.
         self.assertEqual(init.attrib["After"], "InstallServices")
         self.assertIn('LOOM_MODE <> "tray"', init.attrib["Condition"])
         self.assertIn("NOT WIX_UPGRADE_DETECTED", init.attrib["Condition"])
@@ -139,26 +139,12 @@ class WindowsMsiAuthoringTests(unittest.TestCase):
         )
         self.assertIn("NOT LOOM_SAVED_MODE", native_scheduler.attrib["Condition"])
 
-    def test_existing_media_grants_use_guarded_nonpropagating_handle_writes(self):
-        helper = (ROOT / "cmd/loom-msi-setup/media_acl_windows.go").read_text()
-        self.assertIn("windows.OBJ_DONT_REPARSE", helper)
-        self.assertIn("windows.FileIdBothDirectoryRestartInfo", helper)
-        self.assertIn("node.before", helper)
-        self.assertIn("node.after", helper)
-        # SetSecurityInfo's documented nonpropagation guarantee requires
-        # MAXIMUM_ALLOWED opens. Enforce that explicit request and reject
-        # reverting to the disproved assumption about NtSetSecurityObject.
-        self.assertIn("access = windows.MAXIMUM_ALLOWED", helper)
-        self.assertIn("grantedAccess&requiredAccess != requiredAccess", helper)
-        self.assertIn("access |= windows.FILE_READ_DATA", helper)
-        self.assertIn("windows.SetSecurityInfo(h,", helper)
-        self.assertNotIn('NewProc("NtSetSecurityObject")', helper)
-        # Never use a path-based ACL setter or a path walker. Native tests
-        # additionally require unchanged children, outside link targets and
-        # exact descriptors; matching these source strings is not proof.
-        self.assertNotRegex(
-            helper, r"(?:windows\.)?(?:SetNamedSecurityInfo|WalkDir|Walk)\s*\("
-        )
+    def test_test_installer_does_not_provision_media_permissions(self):
+        helper = (ROOT / "cmd/loom-msi-setup/main_windows.go").read_text()
+        self.assertNotIn("prepareMedia(", helper)
+        ui = ET.parse(ROOT / "packaging/windows/loom-ui.wxs")
+        acknowledgement = ui.find(".//w:Control[@Id='Approval']", NS)
+        self.assertIn("permissions are not configured", acknowledgement.attrib["Text"])
 
 
 if __name__ == "__main__":
