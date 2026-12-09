@@ -14,6 +14,7 @@ import (
 	"github.com/ebenderooock/loom/internal/indexers/cardigann"
 	"github.com/ebenderooock/loom/internal/indexers/newznab"
 	"github.com/ebenderooock/loom/internal/indexers/proxies"
+	"github.com/ebenderooock/loom/internal/indexerstats"
 	"github.com/ebenderooock/loom/internal/kernel/config"
 	"github.com/ebenderooock/loom/internal/kernel/scheduler"
 	"github.com/ebenderooock/loom/internal/storage"
@@ -83,7 +84,15 @@ func buildIndexerService(ctx context.Context, cfg *config.Config, db storage.DB,
 	logger.Info("cardigann definitions loaded", "disk", len(diskDefs), "bundled", len(embDefs))
 	cardigann.SetLoader(cardLoader)
 
+	stats, err := indexerstats.New(ctx, db.DB(), logger)
+	if err != nil {
+		return nil, err
+	}
+	if err := stats.Prune(ctx); err != nil {
+		return nil, fmt.Errorf("prune indexer statistics: %w", err)
+	}
 	svc, err := indexers.NewService(indexers.ServiceOptions{
+		Statistics:         stats,
 		ProviderBudgets:    indexers.NewProviderBudgetStore(db.DB(), nil),
 		Repository:         repo,
 		Logger:             logger,
@@ -125,6 +134,12 @@ func (indexerHTTPClientProvider) HTTPClientFor(def indexers.Definition, timeout 
 // cfg.Indexers.HealthCheckSchedule and is interpreted in the
 // scheduler's configured timezone.
 func registerIndexerHealthJob(ctx context.Context, sched *scheduler.Scheduler, cfg *config.Config, svc *indexers.Service) error {
+	if stats := svc.Statistics(); stats != nil {
+		if err := sched.Register(ctx, "indexer-statistics-prune", "0 0 * * *",
+			func(ctx context.Context) error { return stats.Prune(ctx) }, nil); err != nil {
+			return err
+		}
+	}
 	checker := indexers.NewHealthChecker(svc,
 		cfg.Indexers.MaxParallel,
 		time.Duration(cfg.Indexers.HealthCheckTimeoutSec)*time.Second,

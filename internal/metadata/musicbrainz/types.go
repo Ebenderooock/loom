@@ -71,6 +71,7 @@ type ISRCResponse struct {
 	Recordings []ISRCRecording `json:"recordings"`
 }
 
+// ISRCRecording describes a recording returned by an ISRC lookup.
 type ISRCRecording struct {
 	ID       string                 `json:"id"`
 	Title    string                 `json:"title"`
@@ -78,6 +79,7 @@ type ISRCRecording struct {
 	Releases []ISRCRelease          `json:"releases,omitempty"`
 }
 
+// ISRCRelease describes a release associated with an ISRC recording.
 type ISRCRelease struct {
 	ID           string                 `json:"id"`
 	Title        string                 `json:"title"`

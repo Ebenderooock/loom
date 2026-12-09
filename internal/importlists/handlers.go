@@ -164,7 +164,7 @@ func updateList(store *Store) http.HandlerFunc {
 			return
 		}
 
-		var update ImportList
+		update := *existing
 		if err := json.NewDecoder(r.Body).Decode(&update); err != nil {
 			writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
 			return

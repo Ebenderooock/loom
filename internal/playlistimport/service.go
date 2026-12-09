@@ -22,13 +22,15 @@ import (
 )
 
 var (
-	ErrEncryptionUnavailable   = errors.New("Spotify credential encryption is unavailable; configure a random auth.session_secret of at least 32 bytes")
+	// ErrEncryptionUnavailable indicates that credential encryption is not configured.
+	ErrEncryptionUnavailable = errors.New("Spotify credential encryption is unavailable; configure a random auth.session_secret of at least 32 bytes")
+	// ErrReauthorizationRequired indicates that Spotify must be connected again.
 	ErrReauthorizationRequired = errors.New("Spotify authorization expired; reconnect and authorize again")
 )
 
 const (
 	spotifyAuthorizeURL = "https://accounts.spotify.com/authorize"
-	spotifyTokenURL     = "https://accounts.spotify.com/api/token"
+	spotifyTokenURL     = "https://accounts.spotify.com/api/token" // #nosec G101 -- public OAuth endpoint, not a credential
 	spotifyScopes       = "playlist-read-private playlist-read-collaborative"
 )
 
@@ -68,6 +70,7 @@ type SpotifyService struct {
 	importJobs    *importJobQueue
 }
 
+// NewSpotifyService constructs the Spotify connection and import service.
 func NewSpotifyService(db *sql.DB, engine, masterSecret string, source ISRCSource, musicSvc music.Service, librarySvc interface {
 	List(context.Context) ([]libraries.Library, error)
 }, transport http.RoundTripper) *SpotifyService {
@@ -85,6 +88,7 @@ func NewSpotifyService(db *sql.DB, engine, masterSecret string, source ISRCSourc
 	}
 }
 
+// Status returns the connection state without exposing credentials.
 func (s *SpotifyService) Status(ctx context.Context) (SpotifyStatus, error) {
 	status := SpotifyStatus{EncryptionAvailable: s.store != nil}
 	if s.store == nil {
@@ -113,7 +117,7 @@ func (s *SpotifyService) Status(ctx context.Context) (SpotifyStatus, error) {
 		status.Configured = true
 		status.NeedsReauthorization = true
 		status.Message = "Stored Spotify credentials cannot be read with the current encryption key. Disconnect and configure a new key before reconnecting."
-		return status, nil
+		return status, nil //nolint:nilerr // Report unreadable credentials through the status, not an API error.
 	}
 	status.Configured = true
 	refreshExpired := credentials.RefreshToken != "" &&
@@ -131,6 +135,7 @@ func (s *SpotifyService) Status(ctx context.Context) (SpotifyStatus, error) {
 	return status, nil
 }
 
+// Configure saves the Spotify application credentials and redirect URI.
 func (s *SpotifyService) Configure(clientID, clientSecret, redirectURI string) error {
 	if s.store == nil {
 		return ErrEncryptionUnavailable
@@ -172,7 +177,7 @@ func validateSpotifyRedirectURI(raw string) error {
 		}
 	case "http":
 		ip := net.ParseIP(parsed.Hostname())
-		if ip == nil || !(ip.Equal(net.ParseIP("127.0.0.1")) || ip.Equal(net.ParseIP("::1"))) {
+		if ip == nil || (!ip.Equal(net.ParseIP("127.0.0.1")) && !ip.Equal(net.ParseIP("::1"))) {
 			return errors.New("Spotify requires HTTPS redirect URIs; HTTP is allowed only for literal 127.0.0.1 or ::1, not localhost")
 		}
 	default:
@@ -181,6 +186,7 @@ func validateSpotifyRedirectURI(raw string) error {
 	return nil
 }
 
+// BeginAuthorization creates an OAuth authorization URL with a one-time state.
 func (s *SpotifyService) BeginAuthorization() (string, error) {
 	if s.store == nil {
 		return "", ErrEncryptionUnavailable
@@ -240,6 +246,7 @@ func (s *SpotifyService) consumeState(state string) bool {
 	return ok && s.now().Before(expires)
 }
 
+// CompleteAuthorization validates the OAuth callback and stores the tokens.
 func (s *SpotifyService) CompleteAuthorization(ctx context.Context, code, state, providerError string) error {
 	if s.store == nil {
 		return ErrEncryptionUnavailable
@@ -302,7 +309,7 @@ func (s *SpotifyService) exchangeToken(ctx context.Context, credentials spotifyC
 	if err != nil {
 		return result, errors.New("Spotify authorization request failed")
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		var failure spotifyTokenResponse
 		_ = json.NewDecoder(io.LimitReader(resp.Body, 32<<10)).Decode(&failure)
@@ -398,6 +405,7 @@ func (s *SpotifyService) markNeedsReauthorization(credentials spotifyCredentials
 	_ = s.store.Save(current)
 }
 
+// ListPlaylists returns playlists accessible to the connected Spotify account.
 func (s *SpotifyService) ListPlaylists(ctx context.Context) ([]Playlist, error) {
 	credentials, err := s.accessToken(ctx)
 	if err != nil {
@@ -411,6 +419,7 @@ func (s *SpotifyService) ListPlaylists(ctx context.Context) ([]Playlist, error) 
 	return playlists, err
 }
 
+// Import imports a Spotify playlist into the selected destination.
 func (s *SpotifyService) Import(ctx context.Context, playlistID string, destination Destination) ([]Result, error) {
 	return s.importWithProgress(ctx, playlistID, destination, nil)
 }
@@ -432,6 +441,7 @@ func (s *SpotifyService) importWithProgress(ctx context.Context, playlistID stri
 	return results, err
 }
 
+// Disconnect cancels imports and removes the stored Spotify credentials.
 func (s *SpotifyService) Disconnect() error {
 	s.cancelActiveImportJobs()
 	s.credentialsMu.Lock()
@@ -456,6 +466,7 @@ type MusicBrainzResolver struct {
 	Source ISRCSource
 }
 
+// Resolve finds import candidates for an ISRC using MusicBrainz.
 func (r MusicBrainzResolver) Resolve(ctx context.Context, isrc string) ([]Candidate, error) {
 	if r.Source == nil {
 		return nil, errors.New("MusicBrainz recording lookup is unavailable")

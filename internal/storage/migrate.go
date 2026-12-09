@@ -4,38 +4,73 @@ import (
 	"context"
 	"database/sql"
 	"embed"
+	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"path"
+	"sort"
 
 	"github.com/pressly/goose/v3"
 )
 
-//go:embed migrations/sqlite/*.sql
-var sqliteMigrationsFS embed.FS
+//go:embed migrations/sqlite/*.sql migrations/postgres/*.sql migrations/common/*.sql
+var embeddedMigrations embed.FS
 
-//go:embed migrations/postgres/*.sql
-var postgresMigrationsFS embed.FS
+// migrationFS exposes an engine's migrations and the shared migrations to goose.
+type migrationFS struct {
+	engine fs.FS
+	common fs.FS
+}
 
-// migrationsFor returns the embedded sub-FS rooted at migrations/<engine>
-// so goose sees the .sql files as if they lived at the root.
+func (m migrationFS) Open(name string) (fs.File, error) {
+	file, err := m.common.Open(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return m.engine.Open(name)
+	}
+	return file, err
+}
+
+func (m migrationFS) Glob(pattern string) ([]string, error) {
+	var matches []string
+	seen := make(map[string]bool)
+	for _, source := range []fs.FS{m.engine, m.common} {
+		found, err := fs.Glob(source, pattern)
+		if err != nil {
+			return nil, err
+		}
+		for _, name := range found {
+			if seen[name] {
+				return nil, fmt.Errorf("storage: duplicate migration file %q", name)
+			}
+			seen[name] = true
+			matches = append(matches, name)
+		}
+	}
+	sort.Strings(matches)
+	return matches, nil
+}
+
+// migrationsFor returns the engine-specific and shared embedded migrations.
 func migrationsFor(engine Engine) (fs.FS, string, error) {
+	common, err := fs.Sub(embeddedMigrations, "migrations/common")
+	if err != nil {
+		return nil, "", err
+	}
+	var dir, dialect string
 	switch engine {
 	case EngineSQLite:
-		sub, err := fs.Sub(sqliteMigrationsFS, "migrations/sqlite")
-		if err != nil {
-			return nil, "", err
-		}
-		return sub, "sqlite3", nil
+		dir, dialect = "sqlite", "sqlite3"
 	case EnginePostgres:
-		sub, err := fs.Sub(postgresMigrationsFS, "migrations/postgres")
-		if err != nil {
-			return nil, "", err
-		}
-		return sub, "postgres", nil
+		dir, dialect = "postgres", "postgres"
 	default:
 		return nil, "", fmt.Errorf("storage: unknown engine %q", engine)
 	}
+	specific, err := fs.Sub(embeddedMigrations, path.Join("migrations", dir))
+	if err != nil {
+		return nil, "", err
+	}
+	return migrationFS{engine: specific, common: common}, dialect, nil
 }
 
 // runMigrations applies every pending migration for engine against db. It

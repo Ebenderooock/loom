@@ -226,8 +226,8 @@ func (s *service) AddSeries(ctx context.Context, req *AddSeriesRequest) (*Series
 	}
 
 	seriesType := SeriesType(req.SeriesType)
-	if seriesType == "" {
-		seriesType = TypeStandard
+	if seriesType == "" || seriesType == "auto" {
+		seriesType = detectSeriesType(details)
 	}
 
 	seasonFolder := true
@@ -279,6 +279,18 @@ func (s *service) AddSeries(ctx context.Context, req *AddSeriesRequest) (*Series
 			if err := s.repo.UpdateSeries(ctx, sr); err != nil {
 				slog.Default().Warn("series: failed to persist provider metadata", "series", sr.ID, "error", err)
 			}
+		}
+	}
+	if !stored && sr.SeriesType == TypeAnime {
+		if eps := s.tmdbSeasonGroupEpisodes(ctx, req.TMDBID, details); len(eps) > 0 {
+			seasons, episodes := buildSeasonsAndEpisodes(sr.ID, eps, nowt)
+			for _, se := range seasons {
+				_ = s.repo.CreateSeason(ctx, se)
+			}
+			for _, e := range episodes {
+				_ = s.repo.CreateEpisode(ctx, e)
+			}
+			stored = len(episodes) > 0
 		}
 	}
 	if !stored {
@@ -442,6 +454,12 @@ func (s *service) refreshSeries(ctx context.Context, id string, metadataOnly boo
 		sr.MetadataProvider = "tvdb"
 	} else if sr.SeriesType != TypeAnime {
 		sr.MetadataProvider = "tmdb"
+	} else if !metadataOnly {
+		if eps := s.tmdbSeasonGroupEpisodes(ctx, *sr.TMDBID, details); len(eps) > 0 {
+			animeSeasons, animeEpisodes = buildSeasonsAndEpisodes(sr.ID, eps, nowt)
+			animeOK = len(animeEpisodes) > 0
+			sr.MetadataProvider = "tmdb"
+		}
 	}
 
 	if err := s.repo.UpdateSeries(ctx, sr); err != nil {

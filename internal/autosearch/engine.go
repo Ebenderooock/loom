@@ -21,6 +21,7 @@ import (
 	"github.com/ebenderooock/loom/internal/downloads"
 	torrentdl "github.com/ebenderooock/loom/internal/downloads/torrent"
 	"github.com/ebenderooock/loom/internal/indexers"
+	"github.com/ebenderooock/loom/internal/indexerstats"
 	"github.com/ebenderooock/loom/internal/movies"
 	"github.com/ebenderooock/loom/internal/packs"
 	"github.com/ebenderooock/loom/internal/parser"
@@ -266,6 +267,13 @@ func (e *Engine) Evaluate(ctx context.Context, req EvaluateRequest) (*EvaluateRe
 		if !sr.Rejected && !req.IgnoreBlocklist && e.isBlocklisted(ctx, res) {
 			sr.Rejected = true
 			sr.RejectReason = "blocklisted"
+		}
+		if req.PolicyPreview == nil && !req.IgnoreBlocklist {
+			e.recordStatistics(ctx, req.SearchRequest, sr)
+			for _, source := range res.StatsSources {
+				duplicate := e.evaluateResult(req.SearchRequest, source, qualDefs, allowedMap, allowedDefs, formatScores, profile, existing, cutoffTier, idBased, customTiers)
+				e.recordStatistics(ctx, req.SearchRequest, duplicate)
+			}
 		}
 		if sr.Rejected {
 			rejected = append(rejected, sr)
@@ -755,6 +763,11 @@ func (e *Engine) searchAndGrabSingle(ctx context.Context, req SearchRequest) (*S
 			} else {
 				sr = e.evaluateResult(req, res, qualDefs, allowedMap, allowedDefs, formatScores, profile, existing, cutoffTier, tierIDsBased, customTiers)
 			}
+			e.recordStatistics(ctx, req, sr)
+			for _, source := range res.StatsSources {
+				duplicate := e.evaluateResult(req, source, qualDefs, allowedMap, allowedDefs, formatScores, profile, existing, cutoffTier, tierIDsBased, customTiers)
+				e.recordStatistics(ctx, req, duplicate)
+			}
 			if sr.Rejected {
 				rejectCounts[sr.RejectReason]++
 				e.logger.Debug("autosearch: result rejected",
@@ -1004,10 +1017,18 @@ func (e *Engine) evaluateResult(
 	defer func() { finishExplanation(&sr) }()
 
 	// Identity verification: ensure the result matches the requested media.
+	hasIdentity := req.Title != "" || req.IMDBID != "" || req.TMDBID != "" || req.TVDBID != ""
 	if reason := e.verifyIdentity(req, parsed, idBasedQuery); reason != "" {
+		if hasIdentity {
+			sr.IdentityState = indexerstats.Rejected
+		}
 		sr.Rejected = true
 		sr.RejectReason = reason
 		return sr
+	}
+	if hasIdentity {
+		sr.IdentityState = indexerstats.Passed
+		sr.QualityState = indexerstats.Rejected
 	}
 
 	// Detect quality once with the resolver import also uses. The decision is
@@ -1073,6 +1094,9 @@ func (e *Engine) evaluateResult(
 		return sr
 	}
 	sr.QualityTier = tier
+	if hasIdentity {
+		sr.QualityState = indexerstats.Passed
+	}
 	addCheck(&sr, "quality order", "lower position is preferred", strconv.Itoa(tier), "zero-based tier", true)
 
 	// Upgrade logic: compare candidate against existing file quality.

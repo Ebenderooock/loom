@@ -39,6 +39,7 @@ type EncryptedStore struct {
 	pg  bool
 }
 
+// NewEncryptedStore initializes credential storage using the supplied master secret.
 func NewEncryptedStore(db *sql.DB, engine, masterSecret string) (*EncryptedStore, error) {
 	secret := strings.TrimSpace(masterSecret)
 	if len([]byte(secret)) < 32 {
@@ -59,7 +60,7 @@ func NewEncryptedStore(db *sql.DB, engine, masterSecret string) (*EncryptedStore
 }
 
 func (s *EncryptedStore) seal(value spotifyCredentials) (string, error) {
-	plain, err := json.Marshal(value)
+	plain, err := json.Marshal(value) // #nosec G117 -- serialized credentials are encrypted before storage
 	if err != nil {
 		return "", errors.New("could not encode playlist provider credentials")
 	}
@@ -107,6 +108,7 @@ func (s *EncryptedStore) open(ciphertext string) (spotifyCredentials, error) {
 	return value, nil
 }
 
+// Get loads and decrypts the stored Spotify credentials.
 func (s *EncryptedStore) Get() (spotifyCredentials, error) {
 	var value spotifyCredentials
 	var ciphertext string
@@ -120,6 +122,7 @@ func (s *EncryptedStore) Get() (spotifyCredentials, error) {
 	return s.open(ciphertext)
 }
 
+// Save encrypts and stores the Spotify credentials.
 func (s *EncryptedStore) Save(value spotifyCredentials) error {
 	ciphertext, err := s.seal(value)
 	if err != nil {
@@ -141,6 +144,7 @@ func (s *EncryptedStore) Save(value spotifyCredentials) error {
 	return nil
 }
 
+// Delete removes the stored Spotify credentials.
 func (s *EncryptedStore) Delete() error {
 	if _, err := s.db.Exec(`DELETE FROM playlist_import_credentials WHERE provider = 'spotify'`); err != nil {
 		return fmt.Errorf("could not disconnect playlist provider")

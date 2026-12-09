@@ -11,11 +11,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 - Import Spotify playlist tracks into a music library using conservative
   MusicBrainz matching and encrypted Spotify credentials.
+- Import movies and series from an enabled Plex connection's watchlist, with
+  separate lists for each media type.
+- Compare indexer search yield, matching, download completion, and import
+  outcomes over 7, 30, or 90 days. Application and unverified import failures
+  remain neutral rather than counting against indexers.
 - Add optional DoesTheDogDie content warnings to movie and series details,
   with administrator-managed API key settings.
 
 ### Fixed
 
+- Detect anime series automatically and split multi-cour shows (such as Solo
+  Leveling) into release-style seasons using TMDB episode groups when TVDB is
+  unavailable. Changing a series' type now rebuilds its seasons.
+- Populate missing IMDb IDs in Import Lists from TMDB metadata, including
+  previously synced Plex items with cached artwork. Preserve resolved IDs on resync.
+- Preserve Plex Watchlist external IDs from RSS GUIDs and authenticated metadata,
+  including TVDB IDs when adding movies to the library.
 - Update the WebSocket dependency to address GO-2026-6278.
 
 ## [0.4.7]

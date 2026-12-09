@@ -4,7 +4,9 @@
 version: "2"
 sql:
   - engine: "sqlite"
-    schema: "internal/storage/migrations/sqlite"
+    schema:
+      - "internal/storage/migrations/sqlite"
+      - "internal/storage/migrations/common"
     queries: "internal/storage/queries/sqlite"
     gen:
       go:
@@ -17,7 +19,9 @@ sql:
         emit_exact_table_names: false
         emit_empty_slices: true
   - engine: "postgresql"
-    schema: "internal/storage/migrations/postgres"
+    schema:
+      - "internal/storage/migrations/postgres"
+      - "internal/storage/migrations/common"
     queries: "internal/storage/queries/postgres"
     gen:
       go:

@@ -191,6 +191,19 @@ func (m *SyncManager) SyncList(ctx context.Context, l *ImportList) error {
 		}
 	}
 
+	if l.ListType == ListTypePlexWatchlist && cfg.URL == "" && cfg.AccessToken == "" && m.connectSvc != nil {
+		conns, err := m.connectSvc.ListConnections(ctx)
+		if err != nil {
+			return fmt.Errorf("plex: unable to load connections: %w", err)
+		}
+		for _, c := range conns {
+			if c.Provider == connect.ProviderPlex && c.Enabled && c.Settings.APIKey != "" {
+				cfg.AccessToken = c.Settings.APIKey
+				break
+			}
+		}
+	}
+
 	// For TMDb lists, auto-fill the API key from the bundled key.
 	if (l.ListType == ListTypeTMDbList || l.ListType == ListTypeTMDbPopular) && cfg.APIKey == "" {
 		cfg.APIKey = m.tmdbAPIKey
@@ -224,11 +237,15 @@ func (m *SyncManager) SyncList(ctx context.Context, l *ImportList) error {
 
 		if existing != nil {
 			existing.Title = fi.Title
-			existing.IMDbID = fi.IMDbID
+			if fi.IMDbID != "" {
+				existing.IMDbID = fi.IMDbID
+			}
 			if fi.TMDbID != "" && fi.TMDbID != "0" {
 				existing.TMDbID = fi.TMDbID
 			}
-			existing.TVDbID = fi.TVDbID
+			if fi.TVDbID != "" {
+				existing.TVDbID = fi.TVDbID
+			}
 			existing.MediaType = fi.MediaType
 			if existing.PosterPath == "" {
 				existing.PosterPath = fi.PosterPath
@@ -284,7 +301,7 @@ func (m *SyncManager) SyncList(ctx context.Context, l *ImportList) error {
 	return nil
 }
 
-// enrichItem best-effort populates PosterPath/Overview/Genres from TMDB when
+// enrichItem best-effort populates external IDs and PosterPath/Overview/Genres from TMDB when
 // missing. Failures are logged and ignored so sync never breaks on metadata errors.
 func (m *SyncManager) enrichItem(ctx context.Context, item *ImportListItem, l *ImportList) {
 	if m.tmdbClient == nil {
@@ -301,7 +318,7 @@ func (m *SyncManager) enrichItem(ctx context.Context, item *ImportListItem, l *I
 	}
 	m.resolveMovieIdentity(ctx, item, mt)
 	// Fetch when any cacheable field is still missing.
-	if item.PosterPath != "" && len(item.Genres) > 0 {
+	if item.PosterPath != "" && len(item.Genres) > 0 && item.IMDbID != "" {
 		return
 	}
 	if item.TMDbID == "" || item.TMDbID == "0" {
@@ -326,6 +343,7 @@ func (m *SyncManager) enrichItem(ctx context.Context, item *ImportListItem, l *I
 			m.logger.Debug("import-lists: tmdb tv enrich failed", "title", item.Title, "error", err)
 			return
 		}
+		fillExternalIDs(item, meta.IMDBID, meta.TVDBID)
 		if item.PosterPath == "" {
 			item.PosterPath = meta.PosterPath
 		}
@@ -343,6 +361,7 @@ func (m *SyncManager) enrichItem(ctx context.Context, item *ImportListItem, l *I
 		m.logger.Debug("import-lists: tmdb movie enrich failed", "title", item.Title, "error", err)
 		return
 	}
+	fillExternalIDs(item, meta.IMDBID, meta.TVDBID)
 	if item.PosterPath == "" {
 		item.PosterPath = meta.PosterPath
 	}
@@ -351,6 +370,15 @@ func (m *SyncManager) enrichItem(ctx context.Context, item *ImportListItem, l *I
 	}
 	if len(item.Genres) == 0 {
 		item.Genres = meta.Genres
+	}
+}
+
+func fillExternalIDs(item *ImportListItem, imdbID, tvdbID *string) {
+	if item.IMDbID == "" && imdbID != nil {
+		item.IMDbID = *imdbID
+	}
+	if item.TVDbID == "" && tvdbID != nil {
+		item.TVDbID = *tvdbID
 	}
 }
 
@@ -390,7 +418,7 @@ func (m *SyncManager) providerFor(lt ListType, mediaType MediaType) providers.Li
 	case ListTypeTMDbPopular:
 		return providers.NewTMDbPopular()
 	case ListTypePlexWatchlist:
-		return providers.NewPlexWatchlist()
+		return providers.NewPlexWatchlist(string(mediaType))
 	case ListTypeRSS:
 		return providers.NewRSS()
 	case ListTypeMusicBrainzColl:
@@ -578,6 +606,9 @@ func (m *SyncManager) addMovieToLibrary(ctx context.Context, l *ImportList, item
 	}
 	if imdbID != "" {
 		movie.IMDBID = &imdbID
+	}
+	if item.TVDbID != "" {
+		movie.TVDBID = &item.TVDbID
 	}
 
 	if err := m.moviesSvc.AddMovie(ctx, movie); err != nil {

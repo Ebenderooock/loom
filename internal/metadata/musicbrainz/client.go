@@ -168,7 +168,7 @@ func (c *Client) GetISRCRecordings(ctx context.Context, isrc string) (*ISRCRespo
 	}
 	for i, r := range isrc {
 		if i < 2 && (r < 'A' || r > 'Z') ||
-			i >= 2 && i < 5 && !((r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')) ||
+			i >= 2 && i < 5 && (r < 'A' || r > 'Z') && (r < '0' || r > '9') ||
 			i >= 5 && (r < '0' || r > '9') {
 			return nil, fmt.Errorf("musicbrainz: invalid ISRC")
 		}

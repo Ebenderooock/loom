@@ -47,12 +47,14 @@ type Library interface {
 	AddAndMonitor(context.Context, Destination, string) (string, bool, error)
 }
 
+// Destination identifies the library and profiles used for an import.
 type Destination struct {
 	LibraryID         string `json:"libraryId"`
 	QualityProfileID  string `json:"qualityProfileId"`
 	MetadataProfileID string `json:"metadataProfileId,omitempty"`
 }
 
+// Result describes the outcome of importing one playlist entry.
 type Result struct {
 	Entry   Entry  `json:"entry"`
 	Status  string `json:"status"`
@@ -161,7 +163,7 @@ func validISRC(s string) bool {
 		if i < 2 && (r < 'A' || r > 'Z') {
 			return false
 		}
-		if i >= 2 && i < 5 && !((r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')) {
+		if i >= 2 && i < 5 && (r < 'A' || r > 'Z') && (r < '0' || r > '9') {
 			return false
 		}
 		if i >= 5 && (r < '0' || r > '9') {

@@ -40,7 +40,7 @@ func validSpotifyID(id string) bool {
 		return false
 	}
 	for _, c := range id {
-		if !(c >= '0' && c <= '9' || c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z') {
+		if (c < '0' || c > '9') && (c < 'A' || c > 'Z') && (c < 'a' || c > 'z') {
 			return false
 		}
 	}
@@ -187,7 +187,7 @@ func (s Spotify) getJSON(ctx context.Context, client *http.Client, path string, 
 		// Do not return transport errors, which may contain the request URL.
 		return 0, errors.New("Spotify request failed")
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return resp.StatusCode, fmt.Errorf("Spotify request failed (HTTP %d)", resp.StatusCode)
 	}
@@ -203,7 +203,7 @@ func spotifyReadError(status int, err error) error {
 		return ErrReauthorizationRequired
 	}
 	if status == http.StatusForbidden || status == http.StatusNotFound {
-		return errors.New("Spotify denied access or the playlist was not found. Confirm the playlist read permissions and, for development-mode apps, that the authorized user owns or collaborates on the playlist.")
+		return errors.New("Spotify denied access or the playlist was not found. Confirm the playlist read permissions and, for development-mode apps, that the authorized user owns or collaborates on the playlist")
 	}
 	return err
 }

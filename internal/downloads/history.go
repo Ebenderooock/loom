@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/ebenderooock/loom/internal/indexerstats"
 )
 
 // HistoryEntry represents a single row in the download_history table.
@@ -34,7 +36,20 @@ type HistoryEntry struct {
 
 // HistoryStore persists download completion/failure events to SQLite.
 type HistoryStore struct {
-	db *sql.DB
+	db    *sql.DB
+	stats *indexerstats.Store
+}
+
+// SetStatistics connects acquisition and download outcome observations.
+func (h *HistoryStore) SetStatistics(stats *indexerstats.Store) { h.stats = stats }
+
+func (h *HistoryStore) observeDownload(ctx context.Context, clientID, downloadID, state string) {
+	if h == nil || h.stats == nil {
+		return
+	}
+	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	h.stats.Warn(saveCtx, h.stats.Download(saveCtx, clientID, downloadID, state))
 }
 
 // NewHistoryStore creates a HistoryStore backed by the provided database.

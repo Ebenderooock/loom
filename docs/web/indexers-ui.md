@@ -92,6 +92,79 @@ Health badges update reactively — the page polls the indexers list via
 TanStack Query, so once the backend records a new probe the UI updates on
 the next refetch (default 30 s).
 
+## Effectiveness statistics
+
+Open **Settings > Indexers > Statistics** to compare providers over the same
+7-, 30-, or 90-day period (default 30 days), optionally filtered to movies,
+TV, music, or unscoped searches. Select an indexer's name for its breakdown.
+The existing Health page and health reset remain separate.
+
+Statistics persist across restarts. Collection begins on rollout; the page
+shows its tracking-start time, with no backfilled or invented history.
+Daily retention cleanup removes observations older than 90 days without
+deleting operational acquisition records. Disabled indexers remain visible;
+deleted providers retain their recorded identity within this period.
+
+### Reading the comparison
+
+- **Searches** are logical indexer searches, not individual HTTP retries or
+  pages. A successful empty response is not a request failure. Quota,
+  capability, category, and circuit-breaker exclusions are skips.
+- **Results / search** divides usable results by successful searches,
+  including empty searches. Received results are counted before structural
+  and category filtering; usable results are counted after those filters,
+  separately for each provider before cross-provider deduplication.
+- **Title / identity** shows passes over results actually checked against
+  a requested target. ID evidence can satisfy existing identity rules.
+- **Allowed quality** shows allowed-quality passes over quality checks
+  actually performed, after identity passes. Other rejections (size,
+  upgrades, seed availability, formats) do not turn a quality pass into a
+  failure. Suitability reflects your profile, not provider fault.
+- **Download completion** is completed / (completed + failed) client
+  outcomes. It is an operational observation, not an indexer blame score.
+  Submission failures, pending, cancellation, and abandonment are separate.
+- **Import reliability** is successful imports / (successful imports +
+  confirmed indexer-caused import failures). Application errors, policy or
+  check rejections, and uncertain causes are **neutral** and excluded from
+  that denominator. Download completion and import success are independent.
+
+Counts accompany every rate. No evaluated observations means **Not
+evaluated**, not 0%. Small samples may not be representative.
+
+An import/check failure alone never proves indexer fault. Confirming a
+provider discrepancy requires trustworthy acquisition provenance and
+independently verified delivered content contradicting its advertised title
+or quality. Loom currently has no independent content-identity/quality
+verifier producing such evidence; ordinary import failures remain neutral.
+Filename parsing, manual overrides, extraction errors, and unknown causes
+must not be treated as confirmed provider faults.
+
+### Counting and attribution
+
+Search/evaluation figures use observation time. Download and import outcomes
+follow attempts **admitted within the selected period**, including outcomes
+that arrive later. Intentional acquisition retries are new attempts; monitor
+polls, repeated events, and import retries are not. Partial multi-file imports
+remain partial until recovered, and count once per download, not once per
+track or episode.
+
+Evaluations use opaque server receipts tied to actual result inputs and
+count the first actual evaluation once per provider/result/search. Replaying
+or changing an evaluated payload cannot inflate the metrics. Unsaved policy
+previews and blocklist-ignoring dry runs do not contribute. Searches without
+a target evaluation contribute search/yield only. Automatic searches retain duplicate-provider
+sources for matching; manual evaluation only counts the sources actually
+evaluated, not hypothetical matches for suppressed duplicates.
+
+Indexer IDs preserve attribution across renames. External client downloads,
+filesystem imports without acquisition origin, and ambiguous reused client
+download IDs are not guessed from titles. Reused identities are shown as
+unknown rather than credited to the wrong provider. Provider credentials,
+download URLs, and full result/error payloads are not stored in statistics.
+
+Collection errors are logged and surfaced as incomplete coverage; query
+errors offer Retry rather than an apparently successful empty report.
+
 ## Proxies page
 
 The Proxies page lists all configured proxies with kind, masked

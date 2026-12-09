@@ -19,7 +19,9 @@ const (
 )
 
 var (
-	ErrImportJobsBusy    = errors.New("a playlist import is already running; wait for it to finish")
+	// ErrImportJobsBusy indicates that another import is already running.
+	ErrImportJobsBusy = errors.New("a playlist import is already running; wait for it to finish")
+	// ErrImportJobsStopped indicates that the import queue is shutting down.
 	ErrImportJobsStopped = errors.New("playlist importing is shutting down")
 )
 

@@ -92,6 +92,11 @@ func acquisitionIdentity(req AddRequest) (key, releaseHash string) {
 }
 
 func (h *HistoryStore) beginAcquisition(ctx context.Context, req AddRequest, clientID string, now time.Time) (string, error) {
+	tx, err := h.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = tx.Rollback() }()
 	key, hash := acquisitionIdentity(req)
 	id := uuid.NewString()
 	mediaID := req.MediaID
@@ -102,7 +107,7 @@ func (h *HistoryStore) beginAcquisition(ctx context.Context, req AddRequest, cli
 		mediaID = strings.Join(req.EpisodeIDs, ",")
 	}
 	at := now.UTC().Format(time.RFC3339)
-	result, err := h.db.ExecContext(ctx, `
+	result, err := tx.ExecContext(ctx, `
 		INSERT INTO download_history
 		(id, download_id, client_id, title, category, status, completed_at,
 		 acquisition_key, media_type, media_id, indexer_id, release_hash, stage,
@@ -129,7 +134,7 @@ func (h *HistoryStore) beginAcquisition(ctx context.Context, req AddRequest, cli
 	if n == 0 {
 		var conflict AcquisitionConflict
 		var admittedAt string
-		err := h.db.QueryRowContext(ctx, `SELECT id, title, status, completed_at FROM download_history
+		err := tx.QueryRowContext(ctx, `SELECT id, title, status, completed_at FROM download_history
 			WHERE acquisition_key = ? ORDER BY attempt DESC LIMIT 1`, key).
 			Scan(&conflict.HistoryID, &conflict.Title, &conflict.Status, &admittedAt)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -145,10 +150,20 @@ func (h *HistoryStore) beginAcquisition(ctx context.Context, req AddRequest, cli
 		}
 		return "", ErrAcquisitionDeferred
 	}
-	return id, nil
+	if h.stats != nil && req.acquisitionScope != "search" {
+		if err := h.stats.Admit(ctx, tx, id, req.IndexerID, req.MediaType, clientID, now); err != nil {
+			return "", fmt.Errorf("record acquisition statistics admission: %w", err)
+		}
+	}
+	return id, tx.Commit()
 }
 
 func (h *HistoryStore) finishAcquisition(ctx context.Context, id, stage string, res AddResult, failed, permanent bool, now time.Time) error {
+	tx, err := h.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
 	status, reason, next := "acquired", "", ""
 	eligible := false
 	if failed {
@@ -164,7 +179,7 @@ func (h *HistoryStore) finishAcquisition(ctx context.Context, id, stage string, 
 			reason = "Release has no downloadable payload."
 		}
 		var count int
-		if err := h.db.QueryRowContext(ctx, `SELECT retry_count FROM download_history WHERE id = ?`, id).Scan(&count); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT retry_count FROM download_history WHERE id = ?`, id).Scan(&count); err != nil {
 			return err
 		}
 		eligible = !permanent && count < maxAcquisitionAttempts
@@ -172,10 +187,18 @@ func (h *HistoryStore) finishAcquisition(ctx context.Context, id, stage string, 
 			next = now.Add(workflows.RetryBackoff(count)).UTC().Format(time.RFC3339)
 		}
 	}
-	_, err := h.db.ExecContext(ctx, `UPDATE download_history SET status = ?, stage = ?,
+	_, err = tx.ExecContext(ctx, `UPDATE download_history SET status = ?, stage = ?,
 		reason = ?, retry_eligible = ?, next_retry_at = ?, completed_at = ?, download_id = ?
 		WHERE id = ?`, status, stage, reason, eligible, next, now.UTC().Format(time.RFC3339), res.ItemID, id)
-	return err
+	if err != nil {
+		return err
+	}
+	if h.stats != nil {
+		if err := h.stats.Submit(ctx, tx, id, res.ItemID, stage, failed); err != nil {
+			return fmt.Errorf("record acquisition statistics outcome: %w", err)
+		}
+	}
+	return tx.Commit()
 }
 
 // Acquire persists admission before provider/client side effects. A nil history

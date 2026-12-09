@@ -12,8 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ebenderooock/loom/internal/metadata/musicbrainz"
 	_ "modernc.org/sqlite"
+
+	"github.com/ebenderooock/loom/internal/metadata/musicbrainz"
 )
 
 func serviceTestDB(t *testing.T) *sql.DB {

@@ -3,6 +3,7 @@ package playlistimport
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -305,7 +306,7 @@ func TestImportJobShutdownCancelsWorkAndRejectsNewJobs(t *testing.T) {
 	}
 	if _, err := service.StartImport(context.Background(), jobPlaylistID, Destination{
 		LibraryID: "library-id", QualityProfileID: "quality-id",
-	}); err != ErrImportJobsStopped {
+	}); !errors.Is(err, ErrImportJobsStopped) {
 		t.Fatalf("new import after shutdown: err=%v", err)
 	}
 	if len(musicSvc.added) != 0 {

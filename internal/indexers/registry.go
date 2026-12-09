@@ -99,6 +99,8 @@ func (r *Registry) Len() int {
 
 // SearchOptions tunes a fan-out search.
 type SearchOptions struct {
+	// Observe records per-source contributions before cross-source deduplication.
+	Observe func(context.Context, Query, string, string, *Results, time.Duration, error, bool)
 	// ProviderBudgets applies to manual, automatic and streaming queries alike.
 	ProviderBudgets *ProviderBudgetStore
 	// IndexerIDs restricts the fan-out to the given IDs. Empty means
@@ -280,6 +282,9 @@ func (r *Registry) Search(ctx context.Context, q Query, opts SearchOptions) Aggr
 	agg := AggregatedResults{Results: []Result{}, Errors: map[string]string{}}
 	diags := make([]IndexerDiagnostic, 0, len(targets))
 	for p := range ch {
+		if opts.Observe != nil {
+			opts.Observe(ctx, q, p.id, p.name, p.out, p.elapsed, p.err, p.skipped)
+		}
 		d := IndexerDiagnostic{
 			ID:             p.id,
 			Name:           p.name,
@@ -400,6 +405,9 @@ func (r *Registry) SearchStream(ctx context.Context, q Query, opts SearchOptions
 		if q.Term == "" && queryHasIDs(q) && !indexerSupportsAnyQueryID(ix, q) {
 			slog.Debug("registry: stream skipping indexer (no supported IDs, no text fallback)",
 				"indexer", ix.Name(), "query_ids", queryIDSummary(q))
+			if opts.Observe != nil {
+				opts.Observe(ctx, q, ix.ID(), ix.Name(), nil, 0, nil, true)
+			}
 			select {
 			case events <- StreamEvent{
 				Type: EventIndexerError, IndexerID: ix.ID(), IndexerName: ix.Name(),
@@ -415,6 +423,9 @@ func (r *Registry) SearchStream(ctx context.Context, q Query, opts SearchOptions
 		if !indexerServesCategories(ix, q) {
 			slog.Debug("registry: stream skipping indexer (categories not served)",
 				"indexer", ix.Name(), "query_categories", queryCategorySummary(q))
+			if opts.Observe != nil {
+				opts.Observe(ctx, q, ix.ID(), ix.Name(), nil, 0, nil, true)
+			}
 			select {
 			case events <- StreamEvent{
 				Type: EventIndexerError, IndexerID: ix.ID(), IndexerName: ix.Name(),
@@ -444,6 +455,9 @@ func (r *Registry) SearchStream(ctx context.Context, q Query, opts SearchOptions
 
 			start := time.Now()
 			if !admitSearch(ctx, ix.ID()) {
+				if opts.Observe != nil {
+					opts.Observe(ctx, q, ix.ID(), ix.Name(), nil, 0, nil, true)
+				}
 				select {
 				case events <- StreamEvent{
 					Type: EventIndexerError, IndexerID: ix.ID(), IndexerName: ix.Name(),
@@ -454,6 +468,9 @@ func (r *Registry) SearchStream(ctx context.Context, q Query, opts SearchOptions
 				return
 			}
 			res, err := runOne(ctx, ix, q, opts.timeoutFor(ix.ID()), opts.ProviderBudgets)
+			if opts.Observe != nil {
+				opts.Observe(ctx, q, ix.ID(), ix.Name(), res, time.Since(start), err, false)
+			}
 			elapsed := time.Since(start).Milliseconds()
 
 			if err != nil {
@@ -534,6 +551,13 @@ func runOne(ctx context.Context, ix Indexer, q Query, timeout time.Duration, bud
 	if errors.As(err, &accounting) {
 		// HTTP clients can wrap transport errors with credential-bearing URLs.
 		return nil, accounting
+	}
+	if results != nil {
+		// Search implementations may reuse cached batches. Receipts belong to
+		// this observation, never to the provider's shared result slice.
+		owned := *results
+		owned.Items = append([]Result(nil), results.Items...)
+		results = &owned
 	}
 	return results, err
 }
@@ -620,7 +644,7 @@ func filterByCategory(results []Result, wanted []Category) []Result {
 // are appended in completion order). Results without a GUID are always
 // kept — they can't be matched.
 func deduplicateResults(results []Result) []Result {
-	seen := make(map[string]bool, len(results))
+	seen := make(map[string]int, len(results))
 	out := make([]Result, 0, len(results))
 	dupes := 0
 	for _, r := range results {
@@ -629,11 +653,12 @@ func deduplicateResults(results []Result) []Result {
 			out = append(out, r)
 			continue
 		}
-		if seen[guid] {
+		if i, ok := seen[guid]; ok {
+			out[i].StatsSources = append(out[i].StatsSources, r)
 			dupes++
 			continue
 		}
-		seen[guid] = true
+		seen[guid] = len(out)
 		out = append(out, r)
 	}
 	if dupes > 0 {

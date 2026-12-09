@@ -110,15 +110,19 @@ storage:
 
 ## Schema migrations
 
-Migrations live under `internal/storage/migrations/<engine>/` and are
-embedded into the binary via `//go:embed`. The runner is
+Migrations live under `internal/storage/migrations/<engine>/` or
+`internal/storage/migrations/common/` and are embedded into the binary
+via `//go:embed`. The runner is
 [goose](https://github.com/pressly/goose) v3.
 
 - Migrations are SQL files named `NNN_summary.sql` containing
   `-- +goose Up` / `-- +goose Down` blocks.
 - Each engine has its own subdirectory because of dialect differences
   (e.g. `BLOB` vs `BYTEA`, `INTEGER PRIMARY KEY AUTOINCREMENT` vs
-  `BIGSERIAL`). The set is otherwise kept in lock-step.
+  `BIGSERIAL`). Engine-independent migrations can be shared.
+- `sqlc` reads schema paths in the order listed in `sqlc.yaml`, not in
+  migration-version order across directories. Update that ordering if a
+  later engine-specific migration depends on a shared migration.
 - The current schema version is tracked in goose's `goose_db_version`
   table plus a Loom-specific `schema_meta` row for human-readable
   metadata.
@@ -130,7 +134,8 @@ embedded into the binary via `//go:embed`. The runner is
 1. Add `internal/storage/migrations/sqlite/NNN_<summary>.sql` with both
    `Up` and `Down` blocks.
 2. Mirror the change in `internal/storage/migrations/postgres/NNN_<summary>.sql`,
-   adapting types where necessary.
+   adapting types where necessary. If both engines use identical SQL, put
+   one migration in `internal/storage/migrations/common/` instead.
 3. Add the corresponding query SQL under
    `internal/storage/queries/<engine>/<table>.sql` and run `sqlc generate`.
 4. Run `make test` — the migration is exercised against both engines.

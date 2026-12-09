@@ -88,14 +88,14 @@ The supported streams are:
 | Source ref | Published output |
 |---|---|
 | `main` | Linux amd64 image, `main-<sha>-<commit timestamp>` |
-| `prelease/X.Y.Z` | Linux amd64 images, `prelease-X.Y.Z` and a pinned build tag |
-| `prerelease/X.Y.Z` | Linux amd64 images, `prerelease-X.Y.Z` and a pinned build tag |
+| `prelease/X.Y.Z` | Linux amd64 images, `prelease-X.Y.Z` and a pinned build tag; signed native GitHub prereleases |
+| `prerelease/X.Y.Z` | Linux amd64 images, `prerelease-X.Y.Z` and a pinned build tag; signed native GitHub prereleases |
 | `vX.Y.Z` on `main` history | Public release assets, versioned amd64/arm64 image, and stable `latest` |
-| Semver prerelease tag on `main` history | Public prerelease assets and versioned images, never stable `latest` |
 
 ### Cutting a release
 
-A prerelease branch is a rolling channel; a version tag cuts a release.
+A prerelease branch publishes a rolling container channel and signed native
+prereleases. A plain stable version tag cuts a stable release.
 
 1. To start an experimental line, choose `X.Y.Z` and create
    `prelease/X.Y.Z` from `main`. The active **Restrict publishing branch
@@ -109,17 +109,30 @@ A prerelease branch is a rolling channel; a version tag cuts a release.
    native archives and waits for the isolated publisher; documentation-only
    pushes are ignored. The source workflow has no signing or publishing
    credentials. The publisher validates the source ref, commit, and CI result
-   before publishing its configured outputs.
+   before publishing its configured outputs. It automatically allocates a
+   `vX.Y.Z-pre.N` GitHub release tag at that branch commit. Do not manually
+   create a prerelease tag to start publication.
 3. When the line is ready, merge it into `main` through a PR. After required
    checks pass, create the matching `vX.Y.Z` tag on the resulting `main`
    commit. The **Restrict release tag creation** ruleset blocks new `v*` tags;
    a repository ruleset owner must temporarily exclude only the exact tag
    (for example, `refs/tags/v0.4.6`) to create it, then remove the exception.
    The **Keep release tags immutable** ruleset prevents moving or deleting it.
-4. The tag starts `release.yml`, which only observes the publisher's result.
-   The isolated publisher verifies the eligible source and performs the
-   privileged release. Stable tags advance `latest`; SemVer prerelease tags
-   such as `vX.Y.Z-pre.N` publish as prereleases and never advance `latest`.
+4. The stable tag starts `release.yml`, which only observes the publisher's
+   result. The isolated publisher verifies the eligible source and performs the
+   privileged release. Stable tags advance `latest`; branch prereleases never
+   do. `release.yml` skips prerelease tags: their publication status belongs to
+   the source branch and is observed by `publish-prerelease.yml`, not by a
+   second tag observer.
+
+The GitHub prerelease tag and embedded native version intentionally differ:
+`vX.Y.Z-pre.N` identifies the release page, while
+`X.Y.Z-pre.<source-CI-run-id>.<attempt>` identifies the archives and signed
+update manifest. A successful branch publication includes both native assets
+and its `loom-publisher/prelease/X.Y.Z` (or `prerelease/X.Y.Z`) commit status.
+If publication stalls, inspect the linked trusted publisher run and the latest
+push CI for the exact branch SHA. Dispatch the publisher with the full branch
+ref to retry; rerunning a source observer alone does not start publication.
 
 ### Owner setup and cutover
 
@@ -186,7 +199,7 @@ Before preparing another release version or creating its tag, require successful
 PR CI also runs all three platforms; require successful Windows PR execution
 before further release-version preparation. Cross-compilation is not Windows
 runtime validation.
-Tag CI retains the full matrix as an additional safeguard; do not move or reuse
+Stable-tag CI retains the full matrix as an additional safeguard; do not move or reuse
 an existing tag to recover a failure. The trusted publisher's authoritative
 main-push CI authorization now includes the full platform suite.
 
@@ -200,10 +213,9 @@ The trusted publisher reads only that version's section from the exact
 source commit selected for the tag. It uses those notes for the GitHub
 release description, not the release PR body or generated commit notes.
 Missing, empty or duplicate version sections fail publication. Prerelease
-tags require their exact version section too, such as `[0.4.3-rc.1]`.
-Merge the publisher's changelog-note support before tagging a release that
-depends on this behavior. Release archives continue to include the full
-`CHANGELOG.md`.
+branches from `0.4.7` onward require their core version section, such as
+`[0.4.7]` for `prelease/0.4.7`, not the publisher-allocated tag or embedded
+archive version. Release archives continue to include the full `CHANGELOG.md`.
 
 ## Docker
 
@@ -227,12 +239,13 @@ The existing branch spelling `prelease` continues to work.
 `prerelease-X.Y.Z` channel instead of overwriting `prelease-X.Y.Z`.
 The publisher periodically discovers eligible successful CI runs. Use its
 manual workflow with the full source ref to request publication explicitly;
-the same CI and ref restrictions apply. Rerunning Loom's **Publish
-prerelease image** workflow only observes the result; it does not hold a
+the same CI and ref restrictions apply. Rerunning Loom's **Prelease builds and
+publication observer** workflow only observes the result; it does not hold a
 publishing credential or authorize a new build.
 
 This workflow never writes `latest`, `main-*`, or stable version tags,
-creates a GitHub release, or changes a deployment. Existing stable/main
+or changes a deployment. The trusted publisher also creates a signed native
+GitHub prerelease for the branch build. Existing stable/main
 consumers stay on their selected channel; test deployments must explicitly
 opt in. CI results should be checked before deploying a candidate.
 
@@ -248,10 +261,10 @@ docker run --rm -p 1926:1925 \
   ghcr.io/ebenderooock/loom:prelease-0.3.1
 ```
 
-The usual release-tag workflow already supports tags such as
-`v0.2.9-pre.1`: these produce GitHub prereleases and versioned images
-without advancing `latest`. Creating/pushing a release tag is a separate,
-explicit maintainer action, not an automatic consequence of this branch.
+Do not push a tag such as `v0.2.9-pre.1` to request a prerelease. Tagged
+prereleases cannot satisfy the native updater's branch-bound trust contract
+and are not supported publication inputs. Let the trusted publisher allocate
+the release tag after successful branch CI.
 
 ### Stable images
 

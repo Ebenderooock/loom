@@ -15,7 +15,12 @@ concurrency:
 
 jobs:
   release:
-    if: github.repository == 'Ebenderooock/loom' && startsWith(github.ref, 'refs/tags/v')
+    # Prerelease tags are outputs of branch publication, not publisher inputs.
+    # Their result is observed by publish-prerelease.yml on the source branch.
+    if: >-
+      github.repository == 'Ebenderooock/loom' &&
+      startsWith(github.ref, 'refs/tags/v') &&
+      !contains(github.ref_name, '-')
     runs-on: ubuntu-latest
     timeout-minutes: 190
     steps:

@@ -214,6 +214,9 @@ func (e *Engine) ListReleases(ctx context.Context, albumID string) ([]ReleaseCan
 	for _, q := range queries {
 		agg := e.indexerSvc.Search(ctx, q, nil, 0)
 		for _, res := range agg.Results {
+			e.recordSourceStatistics(ctx, res, defs, profile, func(source indexers.Result) bool {
+				return albumIdentityMatch(source.Title, music.ParseMusic(source.Title), album, artist)
+			})
 			key := res.GUID
 			if key == "" {
 				key = res.IndexerID + "|" + res.Title
@@ -224,10 +227,12 @@ func (e *Engine) ListReleases(ctx context.Context, albumID string) ([]ReleaseCan
 
 			parsed := music.ParseMusic(res.Title)
 			if !albumIdentityMatch(res.Title, parsed, album, artist) {
+				e.recordStatistics(ctx, res, false, profile != nil, false, "identity_mismatch")
 				continue
 			}
 			seen[key] = true
 			score := music.ScoreAudioRelease(parsed, defs, profile, seeders(res), res.Size)
+			e.recordStatistics(ctx, res, true, profile != nil, score.Allowed, "")
 			fmtScore, fmtMatches := e.formatScore(profile, parsed, &res)
 			qn := ""
 			if score.Definition != nil {
@@ -418,23 +423,30 @@ func (e *Engine) searchAndGrabTrack(
 			return err
 		}
 		for _, res := range result.Results {
+			e.recordSourceStatistics(ctx, res, defs, profile, func(source indexers.Result) bool {
+				return trackIdentityMatchAny(source.Title, trackArtists, track.Title)
+			})
 			key := res.IndexerID + "|" + res.Title
 			if seen[key] {
 				continue
 			}
 			seen[key] = true
 			if !trackIdentityMatchAny(res.Title, trackArtists, track.Title) {
+				e.recordStatistics(ctx, res, false, profile != nil, false, "identity_mismatch")
 				continue
 			}
 			parsed := music.ParseMusic(res.Title)
 			score := music.ScoreAudioRelease(parsed, defs, profile, seeders(res), res.Size)
 			if !score.Allowed {
+				e.recordStatistics(ctx, res, true, profile != nil, false, "quality_not_allowed")
 				continue
 			}
 			formatScore, formatMatches := e.formatScore(profile, parsed, &res)
 			if profile != nil && formatScore < profile.MinFormatScore {
+				e.recordStatistics(ctx, res, true, true, true, "below_min_format_score")
 				continue
 			}
+			e.recordStatistics(ctx, res, true, profile != nil, true, "")
 			candidates = append(candidates, Candidate{
 				Result: res, Parsed: parsed, Score: score,
 				FormatScore: formatScore, FormatMatches: formatMatches,
@@ -612,6 +624,9 @@ func (e *Engine) gatherCandidates(ctx context.Context, albumID string, album *mu
 		var candidates []Candidate
 		seen := make(map[string]bool)
 		for _, res := range agg.Results {
+			e.recordSourceStatistics(ctx, res, defs, profile, func(source indexers.Result) bool {
+				return albumIdentityMatch(source.Title, music.ParseMusic(source.Title), album, artist)
+			})
 			key := res.IndexerID + "|" + res.Title
 			if seen[key] {
 				continue
@@ -620,16 +635,20 @@ func (e *Engine) gatherCandidates(ctx context.Context, albumID string, album *mu
 
 			parsed := music.ParseMusic(res.Title)
 			if !albumIdentityMatch(res.Title, parsed, album, artist) {
+				e.recordStatistics(ctx, res, false, profile != nil, false, "identity_mismatch")
 				continue
 			}
 			score := music.ScoreAudioRelease(parsed, defs, profile, seeders(res), res.Size)
 			if !score.Allowed {
+				e.recordStatistics(ctx, res, true, profile != nil, false, "quality_not_allowed")
 				continue
 			}
 			fmtScore, fmtMatches := e.formatScore(profile, parsed, &res)
 			if profile != nil && fmtScore < profile.MinFormatScore {
+				e.recordStatistics(ctx, res, true, true, true, "below_min_format_score")
 				continue
 			}
+			e.recordStatistics(ctx, res, true, profile != nil, true, "")
 			candidates = append(candidates, Candidate{
 				Result: res, Parsed: parsed, Score: score,
 				FormatScore: fmtScore, FormatMatches: fmtMatches,

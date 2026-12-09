@@ -44,7 +44,7 @@ func TestImportReportsAndDeduplicates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var statuses []string
+	statuses := make([]string, 0, len(results))
 	for _, result := range results {
 		statuses = append(statuses, result.Status)
 	}
