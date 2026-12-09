@@ -10,6 +10,7 @@ param(
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+$script:MsiTimedOut = $false
 $base = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'Loom'
 $install = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'Loom'
 $testSuffix = [Guid]::NewGuid().ToString('N')
@@ -63,7 +64,13 @@ function Invoke-Msi([string[]]$Arguments, [bool]$ExpectSuccess = $true) {
         $Arguments += 'LOOM_FOLDER_APPROVAL=1'
     }
     $Arguments += @('/L*v', "`"$log`"")
-    $result = Start-Process -FilePath "$env:SystemRoot\System32\msiexec.exe" -ArgumentList $Arguments -Wait -PassThru
+    Write-Host ("MSI {0} {1}: starting (expected success: {2}); log: {3}" -f $Arguments[0], $Arguments[1], $ExpectSuccess, $log)
+    $result = Start-Process -FilePath "$env:SystemRoot\System32\msiexec.exe" -ArgumentList $Arguments -PassThru
+    if (-not $result.WaitForExit(180000)) {
+        $script:MsiTimedOut = $true
+        throw "MSI exceeded three minutes; preserve the disposable runner's diagnostics: $log"
+    }
+    Write-Host ("MSI completed with exit code {0}" -f $result.ExitCode)
     if (($result.ExitCode -eq 0) -ne $ExpectSuccess) {
         if (Test-Path -LiteralPath $log) {
             Select-String -LiteralPath $log -Pattern 'Return value 3' -Context 14, 2 | Out-String | Write-Host
@@ -406,16 +413,25 @@ try {
     }
     Write-Host 'PASS: selected-identity MSI lifecycle, unchanged media permissions, tray MSI boundary and preserved-data uninstall. Domain policy and ordinary-user tray GUI require separate native acceptance.'
 } finally {
-    foreach ($product in $products) {
-        $process = Start-Process -FilePath "$env:SystemRoot\System32\msiexec.exe" -ArgumentList @('/x', $product, '/qn', '/norestart') -Wait -PassThru
-        if ($process.ExitCode -notin @(0, 1605)) { Write-Warning "MSI cleanup returned $($process.ExitCode)." }
-    }
-    if (Get-Service Loom -ErrorAction SilentlyContinue) {
-        Write-Warning 'Loom service still exists; retaining test directories.'
+    if ($script:MsiTimedOut) {
+        Write-Warning 'Skipping cleanup of an active installer transaction; disposable runner teardown owns it.'
     } else {
-        Remove-Item -LiteralPath $base, $install, $downloads, $library -Recurse -Force -ErrorAction SilentlyContinue
-        foreach ($user in $testUsers) {
-            if (Get-LocalUser -Name $user -ErrorAction SilentlyContinue) { Remove-LocalUser -Name $user }
+        foreach ($product in $products) {
+            $process = Start-Process -FilePath "$env:SystemRoot\System32\msiexec.exe" -ArgumentList @('/x', $product, '/qn', '/norestart') -PassThru
+            if (-not $process.WaitForExit(60000)) {
+                $script:MsiTimedOut = $true
+                Write-Warning 'Cleanup exceeded one minute; retaining disposable runner state for diagnostics.'
+                break
+            }
+            if ($process.ExitCode -notin @(0, 1605)) { Write-Warning "MSI cleanup returned $($process.ExitCode)." }
+        }
+        if ($script:MsiTimedOut -or (Get-Service Loom -ErrorAction SilentlyContinue)) {
+            Write-Warning 'Installer or Loom service still active; retaining test directories.'
+        } else {
+            Remove-Item -LiteralPath $base, $install, $downloads, $library -Recurse -Force -ErrorAction SilentlyContinue
+            foreach ($user in $testUsers) {
+                if (Get-LocalUser -Name $user -ErrorAction SilentlyContinue) { Remove-LocalUser -Name $user }
+            }
         }
     }
 }
