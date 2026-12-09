@@ -328,7 +328,7 @@ Each scanned media file is tracked with: `id`, `library_id`, `path` (unique), `s
 | `upcoming` | Not yet aired |
 | `cancelled` | Cancelled |
 
-**Series type values:** `standard`, `daily`, `anime`
+**Series type values:** `standard`, `daily`, `anime`. When omitted (or `auto`), Loom detects Japanese animation on TMDB as `anime`. Anime seasons follow release numbering: TVDB aired order when TVDB is configured, otherwise TMDB's "Seasons" episode group when it splits a multi-cour show TMDB lists as one season. Changing a series' type rebuilds its seasons.
 
 **Monitoring status values:**
 

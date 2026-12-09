@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Detect anime series automatically and split multi-cour shows (such as Solo
+  Leveling) into release-style seasons using TMDB episode groups when TVDB is
+  unavailable. Changing a series' type now rebuilds its seasons.
 - Populate missing IMDb IDs in Import Lists from TMDB metadata, including
   previously synced Plex items with cached artwork. Preserve resolved IDs on resync.
 - Preserve Plex Watchlist external IDs from RSS GUIDs and authenticated metadata,
