@@ -701,6 +701,19 @@ func (s *service) GetAlbum(ctx context.Context, id string) (*Album, error) {
 	return al, err
 }
 
+// GetAlbumByMBID returns a managed album by its MusicBrainz release-group ID.
+// It supports idempotent imports from external providers.
+func (s *service) GetAlbumByMBID(ctx context.Context, mbid string) (*Album, error) {
+	album, err := s.repo.GetAlbumByMBID(ctx, strings.TrimSpace(mbid))
+	if err != nil {
+		return nil, err
+	}
+	if album == nil {
+		return nil, nil
+	}
+	return s.GetAlbum(ctx, album.ID)
+}
+
 func (s *service) LoadAlbumTracks(ctx context.Context, id string) (*Album, error) {
 	al, fetchErr, err := s.loadAlbum(ctx, id)
 	if err != nil {

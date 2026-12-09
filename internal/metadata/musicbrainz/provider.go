@@ -79,6 +79,11 @@ func TestEndpoint(ctx context.Context, cfg *Config, checkSearch bool) (lookupErr
 // Name returns the provider identifier.
 func (p *Provider) Name() string { return "musicbrainz" }
 
+// GetISRCRecordings resolves a track-level ISRC without broad text search.
+func (p *Provider) GetISRCRecordings(ctx context.Context, isrc string) (*ISRCResponse, error) {
+	return p.lookupClient().GetISRCRecordings(ctx, isrc)
+}
+
 // SearchArtist implements metadata.MusicMetadataProvider.
 func (p *Provider) SearchArtist(ctx context.Context, query string, limit int) ([]*metadata.ArtistMetadata, error) {
 	if limit <= 0 {
