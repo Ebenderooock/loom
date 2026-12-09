@@ -217,6 +217,17 @@ class WindowsMsiWorkflowTests(unittest.TestCase):
         self.assertIn("build-msi.ps1", job)
         self.assertNotIn("msi-smoke-test.ps1", job)
 
+    def test_mode_change_checks_apply_the_requested_properties(self):
+        smoke = (ROOT / "packaging/windows/msi-smoke-test.ps1").read_text()
+        checks = [line for line in smoke.splitlines()
+                  if "Invoke-Msi" in line and "LOOM_MODE=" in line and "$false" in line]
+        self.assertEqual(len(checks), 2)
+        for check in checks:
+            self.assertIn("'/i'", check)
+            self.assertIn("'REINSTALL=ALL'", check)
+            self.assertIn("'REINSTALLMODE=amus'", check)
+            self.assertNotIn("'/fa'", check)
+
 
 if __name__ == "__main__":
     unittest.main()

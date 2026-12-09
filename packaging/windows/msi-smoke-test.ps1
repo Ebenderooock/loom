@@ -245,7 +245,8 @@ try {
         Remove-Item -LiteralPath $outsideMedia -Recurse -Force
     }
     # Refuse mode changes instead of silently adopting them.
-    Invoke-Msi @('/fa', "`"$first`"", '/qn', '/norestart', 'LOOM_MODE=localservice') $false
+    # /f ignores command-line properties; /i applies the attempted mode change.
+    Invoke-Msi @('/i', "`"$first`"", '/qn', '/norestart', 'REINSTALL=ALL', 'REINSTALLMODE=amus', 'LOOM_MODE=localservice') $false
     $exe = Join-Path $install 'loom.exe'
     $exeHash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
     $installAcl = Get-Acl -LiteralPath $install
@@ -345,7 +346,7 @@ try {
         Wait-Ready
         Assert-InstalledService $Amd64Binary $products[0] '' $choice.Account
         Invoke-Msi @('/x', $products[0], '/qn', '/norestart')
-        Remove-Item -LiteralPath $base, $downloads, $library -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $base -Recurse -Force
     }
     # Credentials travel through a private stdin pipe to a bounded child using
     # the MSI API, never a command line, file, or diagnostic message.
@@ -430,7 +431,7 @@ try {
     if ($link.TargetPath -ne (Join-Path $install 'loom.exe') -or $link.Arguments -cne 'tray') {
         throw 'Tray Start Menu shortcut does not target loom.exe tray.'
     }
-    Invoke-Msi @('/fa', "`"$first`"", '/qn', '/norestart', 'LOOM_MODE=virtual') $false
+    Invoke-Msi @('/i', "`"$first`"", '/qn', '/norestart', 'REINSTALL=ALL', 'REINSTALLMODE=amus', 'LOOM_MODE=virtual') $false
     Invoke-Msi @('/fa', "`"$first`"", '/qn', '/norestart')
     Invoke-Msi @('/x', $products[0], '/qn', '/norestart')
     if ((Test-Path -LiteralPath $base) -or (Test-Path -LiteralPath $shortcut)) {
