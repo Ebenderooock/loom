@@ -25,6 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Let Windows service MSIs install before media folders are configured, resolve
+  LocalService permissions using its well-known identity, and use the Loom
+  logo for the Windows notification icon.
 - Detect anime series automatically and split multi-cour shows (such as Solo
   Leveling) into release-style seasons using TMDB episode groups when TVDB is
   unavailable. Changing a series' type now rebuilds its seasons.

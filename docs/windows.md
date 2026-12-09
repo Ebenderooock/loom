@@ -10,8 +10,10 @@ command cannot run as a service.
 ## MSI installation
 
 For an experimental download before release publication, open the repository's
-**Actions → Windows MSI test download** workflow and download the latest
-successful run's `windows-msi-UNSIGNED-TEST-…` artifact. It contains x64 and
+**Actions → Windows MSI test download** workflow and download a run's
+`windows-msi-UNSIGNED-TEST-…` artifact once its **Build unsigned test installers**
+job succeeds. Acceptance jobs are separate and may still be running or failing;
+their status does not prevent an experimental download. The artifact contains x64 and
 ARM64 MSIs with the embedded web interface, source/build identity and SHA-256
 checksums. Artifacts expire after 14 days and require GitHub sign-in. These
 unsigned packages are for disposable test machines only, not production
@@ -38,7 +40,7 @@ installation ACLs protect the binary directory and grant only the selected
 service identity (plus SYSTEM and administrators) access to ProgramData.
 Tray mode does not create ProgramData or a service.
 
-### MSI account and media-folder choices
+### MSI account choices
 
 | Choice | Identity and trade-off |
 |---|---|
@@ -60,12 +62,10 @@ data keeps its identity; administrators must explicitly retire unused accounts.
 Account rotation after installation is an explicit administrative operation,
 not an automatic updater feature.
 
-For each service install, select **two separate dedicated local NTFS folders**:
-one for downloads and one for the library (for example `C:\Media\Downloads` and
-`C:\Media\Movies`). **This test MSI does not create media folders, inspect their
-contents, or change their permissions**, during install or maintenance.
-Automatic media-permission setup is excluded pending a separately validated
-implementation. The wizard explicitly acknowledges this limitation.
+**Media folders are not required during installation.** Configure downloads and
+libraries later in Loom's web interface and your download client, once you know
+their locations. The MSI does not record these paths, create media folders,
+inspect their contents, or change their permissions during install or maintenance.
 
 An administrator must create the folders if necessary and grant the chosen
 service identity **Modify** on the downloads/library folders and managed files.
@@ -76,15 +76,11 @@ LocalService is shared, so grant only the dedicated folders Loom should manage.
 LocalSystem is excessively privileged and does not bypass every deny,
 encryption or network-share restriction.
 
-The selected paths are recorded as nonsecret installer choices, not configured
-as an application library: configure the same paths in Loom's first-run UI
-and your download client. Dedicated separate local paths are required by the
-wizard. Tray mode uses the signed-in user's existing permissions and does not
-require service-account grants.
+Tray mode uses the signed-in user's existing permissions and does not require
+service-account grants.
 
 For noninteractive tests with passwordless service identities, pass
-`LOOM_MODE=virtual|localservice|localsystem`, `LOOM_DOWNLOAD`, `LOOM_LIBRARY`
-and `LOOM_FOLDER_APPROVAL=1`; LocalSystem additionally requires
+`LOOM_MODE=virtual|localservice|localsystem`; LocalSystem additionally requires
 `LOOM_SYSTEM_APPROVAL=1`. For tray use only `LOOM_MODE=tray`.
 For advanced real-user installations, use the interactive credential dialog
 (or a trusted in-memory MSI API caller), never command-line credentials.
@@ -111,10 +107,10 @@ place. Stop and back up the service, use its original uninstall procedure,
 and retain its ProgramData separately. This installer cannot automatically
 adopt or restore that data; migration requires a separately reviewed
 administrative procedure. Candidate recovery must finish before its removal;
-follow the candidate recovery instructions below. The selected nonsecret mode, identity and approved folder paths are saved in
+follow the candidate recovery instructions below. The selected nonsecret mode and identity are saved in
 HKLM for repair/upgrades. The native helper checks these against the live SCM
 service account and exact command before maintenance; it does not force the
-account back to LocalService. In-place account/mode/folder changes and external
+account back to LocalService. In-place account/mode changes and external
 command changes are refused. To change choices, uninstall first, back up and
 set aside retained data, then reinstall explicitly; no automatic migration or
 data adoption is performed. Earlier LocalService-only MSIs without this
@@ -155,9 +151,21 @@ embedded in the prebuilt binary. Its MSI ProductVersion is explicitly passed:
 canonical version for a different payload. Publisher validation, signing and
 release publication are independent of this unsigned source build.
 
-The Windows CI job is configured to build both MSI architectures using test
-binaries and exercise the x64 lifecycle on an ephemeral runner; its artifacts
-are not release assets. ARM64 runtime, reboot behavior, localized systems, real release
+### Installer CI and acceptance
+
+Source CI runs change-scoped helper, version and WiX authoring checks, not the
+full MSI lifecycle. The test-download workflow builds the embedded app and both
+MSIs once, uploads the experimental downloads, and prepares upgrade fixtures.
+Independent Windows acceptance jobs consume those exact artifacts and check
+their source identity and SHA-256 hashes before installation. Rerun failed
+acceptance jobs to reuse their original build artifacts; rerunning the build
+creates a new, separately identified candidate.
+
+Virtual-account, LocalService and tray installs run independently so one mode
+cannot hide another's result. Installer-affecting changes and manual runs also
+exercise the extended default lifecycle/security and advanced-account suites.
+These artifacts are not release assets and do not enable protected publication.
+ARM64 runtime, reboot behavior, localized systems, real release
 signatures, real-user credential and domain policy, dialog accessibility,
 malicious-path races and recovery from interrupted initialization
 require separate native acceptance.
@@ -175,6 +183,9 @@ The app creates its own configuration and database under
 `%LOCALAPPDATA%\Loom\config` and `%LOCALAPPDATA%\Loom\data`; logs are under
 `%LOCALAPPDATA%\Loom\logs`. It never adopts the service's ProgramData database
 automatically. Launching the app opens its browser interface after readiness.
+The notification icon uses the Loom logo, embedded in the executable rather
+than a generic Windows application icon. Its transparent PNG is generated from
+`web/public/loom-logo.png` at 64x64 and rendered by Windows at notification size.
 The tray menu provides **Open Loom**, **Open logs folder**, **Start with
 Windows**, and **Quit Loom**. Starting with Windows is an explicit per-user
 opt-in; it does not install a privileged task or store a password. Quit stops

@@ -26,16 +26,13 @@ const (
 var serviceSID = "S-1-5-19"
 
 func main() {
-	if len(os.Args) != 7 || (os.Args[1] != "initialize" && os.Args[1] != "verify" &&
+	if len(os.Args) != 4 || (os.Args[1] != "initialize" && os.Args[1] != "verify" &&
 		os.Args[1] != "preflight-new" && os.Args[1] != "preflight-existing") {
-		fmt.Fprintln(os.Stderr, "expected action, mode, account, download folder, library folder, approval")
+		fmt.Fprintln(os.Stderr, "expected action, mode, account")
 		os.Exit(1)
 	}
-	o := installOptions{os.Args[2], os.Args[3], os.Args[4], os.Args[5]}
+	o := installOptions{mode: os.Args[2], account: os.Args[3]}
 	err := o.validate()
-	if err == nil && o.mode != "tray" && os.Args[6] != "1" {
-		err = errors.New("acknowledge that media folder permissions must be configured manually")
-	}
 	if err == nil && os.Args[1] == "preflight-existing" {
 		err = verifyInstallation(o)
 	}
@@ -44,9 +41,6 @@ func main() {
 		parent, err = windows.KnownFolderPath(windows.FOLDERID_ProgramFiles, 0)
 		if err == nil {
 			err = preflightInstall(parent, os.Args[1] == "preflight-new")
-		}
-		if err == nil && o.mode != "tray" {
-			err = validateMediaLocations(o)
 		}
 	} else if err == nil && o.mode != "tray" {
 		serviceSID, err = resolveServiceSID(o)

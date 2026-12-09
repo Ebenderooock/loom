@@ -4,11 +4,6 @@ on:
   workflow_dispatch:
   push:
     branches: ["**"]
-    paths:
-      - ".github/workflows/windows-msi-test.yml"
-      - "packaging/windows/**"
-      - "cmd/loom/**"
-      - "cmd/loom-msi-setup/**"
 
 permissions:
   contents: read
@@ -18,10 +13,35 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: Detect installer changes
+    runs-on: ubuntu-latest
+    outputs:
+      installer: ${{ steps.filter.outputs.installer }}
+      candidate: ${{ steps.filter.outputs.candidate }}
+      suites: ${{ steps.filter.outputs.suites }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          BEFORE: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: python3 scripts/ci_code_changes.py
+
   build:
     name: Build unsigned test installers
+    needs: [changes]
+    if: needs.changes.outputs.candidate == 'true'
     runs-on: windows-latest
     timeout-minutes: 30
+    outputs:
+      candidate_artifact_id: ${{ steps.candidate_upload.outputs.artifact-id }}
+      fixture_artifact_id: ${{ steps.fixture_upload.outputs.artifact-id }}
     env:
       CGO_ENABLED: "0"
     steps:
@@ -50,23 +70,6 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "WiX extension installation failed: $extension" }
           }
           "$env:RUNNER_TEMP\wix" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-      - name: Validate native setup and MSI authoring
-        shell: pwsh
-        run: |
-          & .\packaging\windows\test-msi-version.ps1
-          foreach ($arch in @('amd64', 'arm64')) {
-            $env:GOOS = 'windows'
-            $env:GOARCH = $arch
-            $fixture = Join-Path $env:RUNNER_TEMP "schema-fixture-$arch.exe"
-            go build -o $fixture ./cmd/loom-msi-setup
-            if ($LASTEXITCODE -ne 0) { throw "$arch fixture build failed" }
-            & .\packaging\windows\build-msi.ps1 -BinaryPath $fixture `
-              -Architecture $arch -ReleaseTag v0.0.0-pre.1 -MsiVersion 0.0.1 `
-              -OutputDirectory "$env:RUNNER_TEMP\msi-authoring-check"
-          }
-          $env:GOARCH = 'amd64'
-          go test ./cmd/loom-msi-setup ./internal/kernel/config
-          if ($LASTEXITCODE -ne 0) { throw 'Setup tests failed' }
       - name: Build embedded web application
         working-directory: web
         run: pnpm install --frozen-lockfile && pnpm build
@@ -94,6 +97,7 @@ jobs:
             '{0}  {1}' -f (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.Name
           } | Set-Content -LiteralPath (Join-Path $output 'checksums.txt') -Encoding ascii
       - name: Upload downloadable installers
+        id: candidate_upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: windows-msi-UNSIGNED-TEST-${{ github.run_id }}-${{ github.run_attempt }}
@@ -107,26 +111,92 @@ jobs:
         shell: pwsh
         run: |
           "## Unsigned experimental MSI download" >> $env:GITHUB_STEP_SUMMARY
-          "Download **windows-msi-UNSIGNED-TEST-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT** from this run's Artifacts section. It contains x64 and ARM64 MSIs with the embedded web UI and SHA-256 checksums. Use a disposable Windows machine; these are not signed or release-qualified." >> $env:GITHUB_STEP_SUMMARY
-      - name: Exercise x64 installer lifecycle
+          "Download **windows-msi-UNSIGNED-TEST-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT** from this run's Artifacts section. It contains x64 and ARM64 MSIs with the embedded web UI and SHA-256 checksums. Use a disposable Windows machine; these are not signed or release-qualified. Acceptance runs separately." >> $env:GITHUB_STEP_SUMMARY
+      - name: Build acceptance fixtures
         shell: pwsh
         run: |
+          $fixtures = Join-Path $env:RUNNER_TEMP 'msi-fixtures'
+          New-Item -ItemType Directory -Force -Path $fixtures | Out-Null
           $env:GOARCH = 'amd64'
-          $upgrade = Join-Path $env:RUNNER_TEMP 'loom-amd64-upgrade.exe'
+          Copy-Item "$env:RUNNER_TEMP\loom-amd64.exe" "$fixtures\loom-amd64.exe"
+          $upgrade = Join-Path $fixtures 'loom-amd64-upgrade.exe'
           go build -trimpath -tags embed `
             -ldflags '-X github.com/ebenderooock/loom/internal/buildinfo.Version=msi-upgrade-smoke' `
             -o $upgrade ./cmd/loom
           if ($LASTEXITCODE -ne 0) { throw 'Upgrade payload build failed' }
+          foreach ($item in @(@('v0.1.0-pre.2', '0.1.2'), @('v0.1.0', '0.1.99'))) {
+            & .\packaging\windows\build-msi.ps1 -BinaryPath $upgrade -Architecture amd64 `
+              -ReleaseTag $item[0] -MsiVersion $item[1] -OutputDirectory $fixtures
+          }
+          & .\packaging\windows\build-msi.ps1 -BinaryPath "$fixtures\loom-amd64.exe" -Architecture amd64 `
+            -ReleaseTag v0.0.0-pre.1 -MsiVersion 0.0.1 -OutputDirectory "$fixtures\duplicate"
+          Set-Content -LiteralPath "$fixtures\source.txt" -Value $env:GITHUB_SHA -Encoding ascii
+          Set-Content -LiteralPath "$fixtures\build.txt" -Value "0.0.0-msi-test.$env:GITHUB_RUN_ID.$env:GITHUB_RUN_ATTEMPT" -Encoding ascii
+          $files = @('loom-amd64.exe', 'loom-amd64-upgrade.exe', 'loom_0.1.0-pre.2_windows_amd64.msi',
+            'loom_0.1.0_windows_amd64.msi', 'duplicate/loom_0.0.0-pre.1_windows_amd64.msi', 'source.txt', 'build.txt')
+          $files | ForEach-Object {
+            '{0}  {1}' -f (Get-FileHash -LiteralPath (Join-Path $fixtures $_) -Algorithm SHA256).Hash.ToLowerInvariant(), $_
+          } | Set-Content -LiteralPath "$fixtures\checksums.txt" -Encoding ascii
+      - name: Upload acceptance fixtures
+        id: fixture_upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: windows-msi-fixtures-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/msi-fixtures
+          if-no-files-found: error
+          retention-days: 14
+
+  acceptance:
+    name: Windows MSI acceptance (${{ matrix.suite }})
+    needs: [changes, build]
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: ${{ fromJSON(needs.changes.outputs.suites) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Require build artifact IDs
+        shell: pwsh
+        env:
+          CANDIDATE_ID: ${{ needs.build.outputs.candidate_artifact_id }}
+          FIXTURE_ID: ${{ needs.build.outputs.fixture_artifact_id }}
+        run: |
+          if ($env:CANDIDATE_ID -cnotmatch '^[1-9][0-9]*$' -or
+              $env:FIXTURE_ID -cnotmatch '^[1-9][0-9]*$') {
+            throw 'Missing or invalid build artifact IDs; refusing to download other artifacts.'
+          }
+      - uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.build.outputs.candidate_artifact_id }}
+          path: ${{ runner.temp }}/msi-download
+          merge-multiple: true
+      - uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.build.outputs.fixture_artifact_id }}
+          path: ${{ runner.temp }}/msi-fixtures
+          merge-multiple: true
+      - name: Verify source and artifact hashes
+        shell: pwsh
+        run: |
+          & .\packaging\windows\verify-msi-artifacts.ps1 `
+            -DownloadDirectory "$env:RUNNER_TEMP\msi-download" `
+            -FixtureDirectory "$env:RUNNER_TEMP\msi-fixtures" -SourceSha $env:GITHUB_SHA
+      - name: Exercise downloaded candidate
+        shell: pwsh
+        run: |
           & .\packaging\windows\msi-smoke-test.ps1 `
-            -Amd64Binary "$env:RUNNER_TEMP\loom-amd64.exe" `
-            -Amd64UpgradeBinary $upgrade `
-            -Arm64Binary "$env:RUNNER_TEMP\loom-arm64.exe" `
-            -OutputDirectory "$env:RUNNER_TEMP\msi-lifecycle"
+            -DownloadDirectory "$env:RUNNER_TEMP\msi-download" `
+            -FixtureDirectory "$env:RUNNER_TEMP\msi-fixtures" `
+            -OutputDirectory "$env:RUNNER_TEMP\msi-lifecycle" -Suite '${{ matrix.suite }}'
       - name: Upload lifecycle logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: windows-msi-lifecycle-logs-${{ github.run_id }}-${{ github.run_attempt }}
+          name: windows-msi-lifecycle-logs-${{ matrix.suite }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/msi-lifecycle/*.log
           if-no-files-found: ignore
           retention-days: 14

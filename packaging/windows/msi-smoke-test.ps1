@@ -3,10 +3,10 @@
 # Only for a disposable Windows runner without any existing Loom installation.
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory = $true)][string]$Amd64Binary,
-    [Parameter(Mandatory = $true)][string]$Amd64UpgradeBinary,
-    [Parameter(Mandatory = $true)][string]$Arm64Binary,
-    [Parameter(Mandatory = $true)][string]$OutputDirectory
+    [Parameter(Mandatory = $true)][string]$DownloadDirectory,
+    [Parameter(Mandatory = $true)][string]$FixtureDirectory,
+    [Parameter(Mandatory = $true)][string]$OutputDirectory,
+    [Parameter(Mandatory = $true)][ValidateSet('virtual', 'localservice', 'tray', 'core', 'accounts')][string]$Suite
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -20,20 +20,15 @@ if ((Get-Service Loom, LoomUpdater -ErrorAction SilentlyContinue) -or
     (Test-Path -LiteralPath $base) -or (Test-Path -LiteralPath $install)) {
     throw 'MSI smoke test requires a disposable runner without existing Loom state.'
 }
-$build = Join-Path $PSScriptRoot 'build-msi.ps1'
-foreach ($tag in @('v0.1.0-pre.1', 'v0.1.0-pre.2', 'v0.1.0')) {
-    $number = if ($tag -eq 'v0.1.0-pre.1') { '0.1.1' } elseif ($tag -eq 'v0.1.0-pre.2') { '0.1.2' } else { '0.1.99' }
-    $payload = if ($tag -eq 'v0.1.0-pre.1') { $Amd64Binary } else { $Amd64UpgradeBinary }
-    & $build -BinaryPath $payload -Architecture amd64 -ReleaseTag $tag -MsiVersion $number -OutputDirectory $OutputDirectory
-}
-& $build -BinaryPath $Arm64Binary -Architecture arm64 -ReleaseTag 'v0.1.0-pre.1' -MsiVersion '0.1.1' -OutputDirectory $OutputDirectory
-$duplicateDir = Join-Path $OutputDirectory 'duplicate'
-& $build -BinaryPath $Amd64Binary -Architecture amd64 -ReleaseTag 'v0.1.0-pre.1' -MsiVersion '0.1.1' -OutputDirectory $duplicateDir
-$duplicate = Join-Path $duplicateDir 'loom_0.1.0-pre.1_windows_amd64.msi'
-$first = Join-Path $OutputDirectory 'loom_0.1.0-pre.1_windows_amd64.msi'
-$second = Join-Path $OutputDirectory 'loom_0.1.0-pre.2_windows_amd64.msi'
-$stable = Join-Path $OutputDirectory 'loom_0.1.0_windows_amd64.msi'
-$arm = Join-Path $OutputDirectory 'loom_0.1.0-pre.1_windows_arm64.msi'
+New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
+$Amd64Binary = Join-Path $FixtureDirectory 'loom-amd64.exe'
+$Amd64UpgradeBinary = Join-Path $FixtureDirectory 'loom-amd64-upgrade.exe'
+$duplicate = Join-Path $FixtureDirectory 'duplicate\loom_0.0.0-pre.1_windows_amd64.msi'
+# Install the exact downloadable bytes, not a separately authored equivalent.
+$first = Join-Path $DownloadDirectory 'loom_0.0.0-pre.1_windows_amd64.msi'
+$second = Join-Path $FixtureDirectory 'loom_0.1.0-pre.2_windows_amd64.msi'
+$stable = Join-Path $FixtureDirectory 'loom_0.1.0_windows_amd64.msi'
+$arm = Join-Path $DownloadDirectory 'loom_0.0.0-pre.1_windows_arm64.msi'
 $installer = New-Object -ComObject WindowsInstaller.Installer
 function Get-MsiProperty([string]$Path, [string]$Name) {
     $db = $null; $view = $null; $record = $null
@@ -54,15 +49,6 @@ function Get-MsiProperty([string]$Path, [string]$Name) {
 }
 function Invoke-Msi([string[]]$Arguments, [bool]$ExpectSuccess = $true) {
     $log = Join-Path $OutputDirectory ("msi-" + [Guid]::NewGuid().ToString('N') + '.log')
-    if ($Arguments -contains '/i' -and $Arguments -notcontains 'LOOM_MODE=tray') {
-        if (-not ($Arguments | Where-Object { $_ -like 'LOOM_DOWNLOAD=*' })) {
-            $Arguments += "LOOM_DOWNLOAD=`"$downloads`""
-        }
-        if (-not ($Arguments | Where-Object { $_ -like 'LOOM_LIBRARY=*' })) {
-            $Arguments += "LOOM_LIBRARY=`"$library`""
-        }
-        $Arguments += 'LOOM_FOLDER_APPROVAL=1'
-    }
     $Arguments += @('/L*v', "`"$log`"")
     Write-Host ("MSI {0} {1}: starting (expected success: {2}); log: {3}" -f $Arguments[0], $Arguments[1], $ExpectSuccess, $log)
     $result = Start-Process -FilePath "$env:SystemRoot\System32\msiexec.exe" -ArgumentList $Arguments -PassThru
@@ -128,14 +114,39 @@ $observed = foreach ($path in @($first, $second, $stable, $arm)) {
     }
 }
 Write-Host ('Observed MSI metadata: ' + ($observed | ConvertTo-Json -Compress))
-if ($observed[0].ProductVersion -cne '0.1.1' -or
+if ($observed[0].ProductVersion -cne '0.0.1' -or
     $observed[1].ProductVersion -cne '0.1.2' -or
     $observed[2].ProductVersion -cne '0.1.99' -or
+    $observed[3].ProductVersion -cne '0.0.1' -or
     [Guid]$observed[0].UpgradeCode -ne [Guid]'d829dbd3-fb71-5284-9484-c044ee742770' -or
     [Guid]$observed[3].UpgradeCode -ne [Guid]'96fef23a-2868-51b6-b366-b083e22a00cb') {
     throw ('Unexpected MSI metadata (exact observed values above): ' + ($observed | ConvertTo-Json -Compress))
 }
 try {
+  if ($Suite -in @('virtual', 'localservice', 'tray')) {
+    # These independent lanes exercise the actual download before any lengthy
+    # lifecycle/security cases, without media paths or pre-created folders.
+    Invoke-Msi @('/i', "`"$first`"", '/qn', '/norestart', "LOOM_MODE=$Suite")
+    if ($Suite -eq 'tray') {
+        if ((Get-Service Loom -ErrorAction SilentlyContinue) -or (Test-Path -LiteralPath $base)) {
+            throw 'Tray MSI provisioned a service or ProgramData.'
+        }
+        $shortcut = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'Loom.lnk'
+        $shell = New-Object -ComObject WScript.Shell
+        $link = $shell.CreateShortcut($shortcut)
+        if ($link.TargetPath -ne (Join-Path $install 'loom.exe') -or $link.Arguments -cne 'tray') {
+            throw 'Tray Start Menu shortcut does not target loom.exe tray.'
+        }
+    } else {
+        Wait-Ready
+        $account = if ($Suite -eq 'localservice') { 'NT AUTHORITY\LocalService' } else { 'NT SERVICE\Loom' }
+        Assert-InstalledService $Amd64Binary $products[0] '' $account
+    }
+    Invoke-Msi @('/x', $products[0], '/qn', '/norestart')
+    if (Get-Service Loom -ErrorAction SilentlyContinue) { throw 'Service remains after uninstall.' }
+    Write-Host "PASS: downloaded candidate $Suite install and uninstall."
+  }
+  if ($Suite -eq 'core') {
     # Existing unmanaged services must never be taken over.
     New-Service -Name Loom -BinaryPathName "`"$Amd64Binary`" service" -StartupType Manual | Out-Null
     try { Invoke-Msi @('/i', "`"$first`"", '/qn', '/norestart') $false }
@@ -233,9 +244,8 @@ try {
         Remove-Item -LiteralPath $hardlink -Force -ErrorAction SilentlyContinue
         Remove-Item -LiteralPath $outsideMedia -Recurse -Force
     }
-    # Refuse mode and approved-folder changes instead of silently adopting them.
+    # Refuse mode changes instead of silently adopting them.
     Invoke-Msi @('/fa', "`"$first`"", '/qn', '/norestart', 'LOOM_MODE=localservice') $false
-    Invoke-Msi @('/fa', "`"$first`"", '/qn', '/norestart', 'LOOM_DOWNLOAD=C:\') $false
     $exe = Join-Path $install 'loom.exe'
     $exeHash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
     $installAcl = Get-Acl -LiteralPath $install
@@ -314,6 +324,9 @@ try {
     Invoke-Msi @('/i', "`"$stable`"", '/qn', '/norestart') $false
     if ((Get-FileHash $config -Algorithm SHA256).Hash -ne $configHash) { throw 'Refused reinstall changed retained configuration.' }
     Remove-Item -LiteralPath $base -Recurse -Force
+    Write-Host 'PASS: downloaded candidate default lifecycle, upgrade, hostile paths and retained data.'
+  }
+  if ($Suite -eq 'accounts') {
     # Explicit advanced built-ins must survive maintenance without switching to
     # the default virtual account. These are isolated fresh installs.
     foreach ($choice in @(
@@ -332,10 +345,10 @@ try {
         Wait-Ready
         Assert-InstalledService $Amd64Binary $products[0] '' $choice.Account
         Invoke-Msi @('/x', $products[0], '/qn', '/norestart')
-        Remove-Item -LiteralPath $base, $downloads, $library -Recurse -Force
+        Remove-Item -LiteralPath $base, $downloads, $library -Recurse -Force -ErrorAction SilentlyContinue
     }
-    # Real-user credentials travel only through the in-process MSI API, never a
-    # process command line, fixture, response file or diagnostic message.
+    # Credentials travel through a private stdin pipe to a bounded child using
+    # the MSI API, never a command line, file, or diagnostic message.
     foreach ($mode in @('newuser', 'existinguser')) {
         $user = 'LoomMsi' + [Guid]::NewGuid().ToString('N').Substring(0, 10)
         if (Get-LocalUser -Name $user -ErrorAction SilentlyContinue) { throw 'Test account collision.' }
@@ -355,15 +368,27 @@ try {
         $existingUserMedia = Join-Path $library 'existing.mkv'
         Set-Content -LiteralPath $existingUserMedia -Value 'existing user media sentinel'
         $existingUserMediaSD = (Get-Acl -LiteralPath $existingUserMedia).Sddl
-        $ui = $installer.UILevel
+        $process = $null
         try {
-            $installer.UILevel = 2
-            $properties = "ACTION=INSTALL REBOOT=ReallySuppress LOOM_MODE=$mode LOOM_DOMAIN=. LOOM_USER=$user LOOM_PASSWORD=`"$password`" LOOM_DOWNLOAD=`"$downloads`" LOOM_LIBRARY=`"$library`" LOOM_FOLDER_APPROVAL=1"
-            try { $null = $installer.InstallProduct((Resolve-Path -LiteralPath $first).ProviderPath, $properties) }
-            catch { throw 'Real-user MSI installation failed. Credentials omitted from diagnostics.' }
+            $start = New-Object System.Diagnostics.ProcessStartInfo
+            $start.FileName = (Get-Process -Id $PID).Path
+            $child = Join-Path $PSScriptRoot 'msi-credential-install.ps1'
+            $start.Arguments = "-NoProfile -NonInteractive -File `"$child`""
+            $start.UseShellExecute = $false
+            $start.RedirectStandardInput = $true
+            $start.CreateNoWindow = $true
+            $process = [Diagnostics.Process]::Start($start)
+            $inputData = @{ path = (Resolve-Path -LiteralPath $first).ProviderPath; mode = $mode; user = $user; password = $password } | ConvertTo-Json -Compress
+            $process.StandardInput.WriteLine($inputData)
+            $process.StandardInput.Close()
+            if (-not $process.WaitForExit(180000)) {
+                $script:MsiTimedOut = $true
+                throw 'Real-user MSI exceeded three minutes; disposable runner teardown owns the transaction.'
+            }
+            if ($process.ExitCode -ne 0) { throw 'Real-user MSI installation failed. Credentials omitted from diagnostics.' }
         } finally {
-            $installer.UILevel = $ui
-            $properties = $null; $password = $null; $secure = $null
+            if ($null -ne $process) { $process.Dispose() }
+            $inputData = $null; $password = $null; $secure = $null
             [Array]::Clear($random, 0, $random.Length)
         }
         Wait-Ready
@@ -411,7 +436,8 @@ try {
     if ((Test-Path -LiteralPath $base) -or (Test-Path -LiteralPath $shortcut)) {
         throw 'Tray removal left machine data or a shortcut.'
     }
-    Write-Host 'PASS: selected-identity MSI lifecycle, unchanged media permissions, tray MSI boundary and preserved-data uninstall. Domain policy and ordinary-user tray GUI require separate native acceptance.'
+    Write-Host 'PASS: downloaded candidate account and tray boundaries. Domain policy and ordinary-user tray GUI require separate native acceptance.'
+  }
 } finally {
     if ($script:MsiTimedOut) {
         Write-Warning 'Skipping cleanup of an active installer transaction; disposable runner teardown owns it.'

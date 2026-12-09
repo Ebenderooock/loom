@@ -30,6 +30,10 @@ func resolveServiceSID(o installOptions) (string, error) {
 	if o.mode == "localsystem" {
 		return "S-1-5-18", nil
 	}
+	if o.mode == "localservice" {
+		// SCM's invariant account name is not the localized account-lookup name.
+		return "S-1-5-19", nil
+	}
 	sid, _, kind, err := windows.LookupSID("", o.account)
 	if err != nil {
 		return "", fmt.Errorf("service account cannot be resolved: %w", err)
@@ -56,7 +60,7 @@ func verifyInstallation(o installOptions) error {
 		return errors.New("unsupported installer state version; use the original uninstaller and preserve data separately")
 	}
 	for name, want := range map[string]string{
-		"Mode": o.mode, "Account": o.account, "Download": o.download, "Library": o.library,
+		"Mode": o.mode, "Account": o.account,
 	} {
 		got, _, err := key.GetStringValue(name)
 		if err != nil || !strings.EqualFold(got, want) {
@@ -104,6 +108,8 @@ func verifyInstallation(o installOptions) error {
 	got := installOptions{mode: "existinguser", account: config.ServiceStartName}
 	if strings.EqualFold(config.ServiceStartName, "LocalSystem") {
 		got.mode = "localsystem"
+	} else if strings.EqualFold(config.ServiceStartName, `NT AUTHORITY\LocalService`) {
+		got.mode = "localservice"
 	}
 	wantSID, err := resolveServiceSID(o)
 	if err != nil {

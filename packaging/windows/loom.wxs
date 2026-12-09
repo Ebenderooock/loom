@@ -32,9 +32,6 @@
     <Property Id="Wix4CreateUser_A64" Hidden="yes" />
     <Property Id="Wix4CreateUserRollback_A64" Hidden="yes" />
     <Property Id="Wix4RemoveUser_A64" Hidden="yes" />
-    <Property Id="LOOM_DOWNLOAD" Secure="yes" />
-    <Property Id="LOOM_LIBRARY" Secure="yes" />
-    <Property Id="LOOM_FOLDER_APPROVAL" Secure="yes" />
     <Property Id="LOOM_SYSTEM_APPROVAL" Secure="yes" />
     <Property Id="LOOM_SAVED_MODE" Secure="yes">
       <RegistrySearch Id="SavedMode" Root="HKLM" Key="Software\Loom\Installer" Name="Mode" Type="raw" />
@@ -47,12 +44,6 @@
     </Property>
     <Property Id="LOOM_SAVED_DOMAIN" Secure="yes">
       <RegistrySearch Id="SavedDomain" Root="HKLM" Key="Software\Loom\Installer" Name="Domain" Type="raw" />
-    </Property>
-    <Property Id="LOOM_SAVED_DOWNLOAD" Secure="yes">
-      <RegistrySearch Id="SavedDownload" Root="HKLM" Key="Software\Loom\Installer" Name="Download" Type="raw" />
-    </Property>
-    <Property Id="LOOM_SAVED_LIBRARY" Secure="yes">
-      <RegistrySearch Id="SavedLibrary" Root="HKLM" Key="Software\Loom\Installer" Name="Library" Type="raw" />
     </Property>
     <Property Id="LOOM_SERVICE_EXISTS" Secure="yes">
       <RegistrySearch Id="LoomServiceSearch" Root="HKLM" Key="SYSTEM\CurrentControlSet\Services\Loom" Name="ImagePath" Type="raw" />
@@ -80,10 +71,7 @@
     <SetProperty Id="LOOM_USER" Value="[LOOM_SAVED_USER]" After="DefaultMode" Sequence="both" Condition="NOT LOOM_USER AND LOOM_SAVED_USER" />
     <SetProperty Id="LOOM_DOMAIN" Value="[LOOM_SAVED_DOMAIN]" After="SetLOOM_USER" Sequence="both" Condition="NOT LOOM_DOMAIN AND LOOM_SAVED_DOMAIN" />
     <SetProperty Id="LOOM_DOMAIN" Action="DefaultDomain" Value="." After="SetLOOM_DOMAIN" Sequence="both" Condition="NOT LOOM_DOMAIN" />
-    <SetProperty Id="LOOM_DOWNLOAD" Value="[LOOM_SAVED_DOWNLOAD]" After="DefaultDomain" Sequence="both" Condition="NOT LOOM_DOWNLOAD AND LOOM_SAVED_DOWNLOAD" />
-    <SetProperty Id="LOOM_LIBRARY" Value="[LOOM_SAVED_LIBRARY]" After="SetLOOM_DOWNLOAD" Sequence="both" Condition="NOT LOOM_LIBRARY AND LOOM_SAVED_LIBRARY" />
-    <SetProperty Id="LOOM_FOLDER_APPROVAL" Value="1" After="SetLOOM_LIBRARY" Sequence="both" Condition="LOOM_SAVED_MODE" />
-    <SetProperty Id="LOOM_SYSTEM_APPROVAL" Value="1" After="SetLOOM_FOLDER_APPROVAL" Sequence="both" Condition="LOOM_SAVED_MODE = &quot;localsystem&quot;" />
+    <SetProperty Id="LOOM_SYSTEM_APPROVAL" Value="1" After="DefaultDomain" Sequence="both" Condition="LOOM_SAVED_MODE = &quot;localsystem&quot;" />
 
     <!-- Re-evaluate the selected identity after the UI returns. No password is
          included in helper arguments or a setup file. MSI's native actions
@@ -94,7 +82,7 @@
     <SetProperty Id="LOOM_ACCOUNT" Action="AccountUser" Value="[LOOM_DOMAIN]\[LOOM_USER]" Before="AccountTray" Sequence="execute" Condition="LOOM_MODE = &quot;newuser&quot; OR LOOM_MODE = &quot;existinguser&quot;" />
     <SetProperty Id="LOOM_ACCOUNT" Action="AccountTray" Value="[LOOM_EMPTY]" Before="ClearUnusedPassword" Sequence="execute" Condition="LOOM_MODE = &quot;tray&quot;" />
     <SetProperty Id="LOOM_PASSWORD" Action="ClearUnusedPassword" Value="[LOOM_EMPTY]" Before="RejectOptions" Sequence="execute" Condition="LOOM_MODE &lt;&gt; &quot;newuser&quot; AND LOOM_MODE &lt;&gt; &quot;existinguser&quot;" />
-    <CustomAction Id="RejectOptions" Error="Choose a supported mode and explicit folders. LocalSystem requires the privilege warning acknowledgement. Real users require a password on initial install. Account, mode and folder changes require uninstall/reinstall with retained data backed up and set aside. Legacy MSIs cannot be adopted." />
+    <CustomAction Id="RejectOptions" Error="Choose a supported mode. LocalSystem requires the privilege warning acknowledgement. Real users require a password on initial install. Account and mode changes require uninstall/reinstall with retained data backed up and set aside. Legacy MSIs cannot be adopted." />
     <InstallExecuteSequence>
       <!-- Override Util's overridable scheduler, not its credential handling.
            Never recreate/reset users or revoke rights on repair/upgrade/remove.
@@ -102,7 +90,7 @@
       <Custom Action="override Wix4ConfigureUsers_$(UserActionSuffix)" Before="InstallFiles"
               Condition="NOT LOOM_SAVED_MODE AND NOT (REMOVE ~= &quot;ALL&quot;)" />
       <Custom Action="RejectOptions" Before="InstallInitialize"
-              Condition="(LOOM_MODE &lt;&gt; &quot;virtual&quot; AND LOOM_MODE &lt;&gt; &quot;localservice&quot; AND LOOM_MODE &lt;&gt; &quot;localsystem&quot; AND LOOM_MODE &lt;&gt; &quot;newuser&quot; AND LOOM_MODE &lt;&gt; &quot;existinguser&quot; AND LOOM_MODE &lt;&gt; &quot;tray&quot;) OR (LOOM_MODE = &quot;localsystem&quot; AND LOOM_SYSTEM_APPROVAL &lt;&gt; &quot;1&quot;) OR (LOOM_MODE &lt;&gt; &quot;tray&quot; AND (NOT LOOM_DOWNLOAD OR NOT LOOM_LIBRARY OR LOOM_FOLDER_APPROVAL &lt;&gt; &quot;1&quot;)) OR (NOT Installed AND NOT WIX_UPGRADE_DETECTED AND (LOOM_MODE = &quot;newuser&quot; OR LOOM_MODE = &quot;existinguser&quot;) AND NOT LOOM_PASSWORD) OR ((Installed OR WIX_UPGRADE_DETECTED) AND NOT LOOM_SAVED_MODE) OR (LOOM_SAVED_MODE AND (LOOM_MODE &lt;&gt; LOOM_SAVED_MODE OR LOOM_ACCOUNT &lt;&gt; LOOM_SAVED_ACCOUNT OR LOOM_DOWNLOAD &lt;&gt; LOOM_SAVED_DOWNLOAD OR LOOM_LIBRARY &lt;&gt; LOOM_SAVED_LIBRARY))" />
+              Condition="(LOOM_MODE &lt;&gt; &quot;virtual&quot; AND LOOM_MODE &lt;&gt; &quot;localservice&quot; AND LOOM_MODE &lt;&gt; &quot;localsystem&quot; AND LOOM_MODE &lt;&gt; &quot;newuser&quot; AND LOOM_MODE &lt;&gt; &quot;existinguser&quot; AND LOOM_MODE &lt;&gt; &quot;tray&quot;) OR (LOOM_MODE = &quot;localsystem&quot; AND LOOM_SYSTEM_APPROVAL &lt;&gt; &quot;1&quot;) OR (NOT Installed AND NOT WIX_UPGRADE_DETECTED AND (LOOM_MODE = &quot;newuser&quot; OR LOOM_MODE = &quot;existinguser&quot;) AND NOT LOOM_PASSWORD) OR ((Installed OR WIX_UPGRADE_DETECTED) AND NOT LOOM_SAVED_MODE) OR (LOOM_SAVED_MODE AND (LOOM_MODE &lt;&gt; LOOM_SAVED_MODE OR LOOM_ACCOUNT &lt;&gt; LOOM_SAVED_ACCOUNT))" />
       <Custom Action="PreflightNew" Before="PreflightExisting" Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED" />
       <Custom Action="PreflightExisting" Before="VerifyData" Condition="Installed OR WIX_UPGRADE_DETECTED" />
       <Custom Action="VerifyData" Before="StopServices" Condition="(Installed OR WIX_UPGRADE_DETECTED) AND LOOM_MODE &lt;&gt; &quot;tray&quot; AND NOT (REMOVE ~= &quot;ALL&quot;)" />
@@ -110,16 +98,16 @@
     </InstallExecuteSequence>
     <Binary Id="SetupHelper" SourceFile="$(SetupHelperPath)" />
     <CustomAction Id="PreflightNew" BinaryRef="SetupHelper"
-                  ExeCommand="preflight-new &quot;[LOOM_MODE]&quot; &quot;[LOOM_ACCOUNT]&quot; &quot;[LOOM_DOWNLOAD]&quot; &quot;[LOOM_LIBRARY]&quot; &quot;[LOOM_FOLDER_APPROVAL]&quot;"
+                  ExeCommand="preflight-new &quot;[LOOM_MODE]&quot; &quot;[LOOM_ACCOUNT]&quot;"
                   Execute="deferred" Impersonate="no" Return="check" />
     <CustomAction Id="PreflightExisting" BinaryRef="SetupHelper"
-                  ExeCommand="preflight-existing &quot;[LOOM_MODE]&quot; &quot;[LOOM_ACCOUNT]&quot; &quot;[LOOM_DOWNLOAD]&quot; &quot;[LOOM_LIBRARY]&quot; &quot;[LOOM_FOLDER_APPROVAL]&quot;"
+                  ExeCommand="preflight-existing &quot;[LOOM_MODE]&quot; &quot;[LOOM_ACCOUNT]&quot;"
                   Execute="deferred" Impersonate="no" Return="check" />
     <CustomAction Id="InitializeData" BinaryRef="SetupHelper"
-                  ExeCommand="initialize &quot;[LOOM_MODE]&quot; &quot;[LOOM_ACCOUNT]&quot; &quot;[LOOM_DOWNLOAD]&quot; &quot;[LOOM_LIBRARY]&quot; &quot;[LOOM_FOLDER_APPROVAL]&quot;"
+                  ExeCommand="initialize &quot;[LOOM_MODE]&quot; &quot;[LOOM_ACCOUNT]&quot;"
                   Execute="deferred" Impersonate="no" Return="check" />
     <CustomAction Id="VerifyData" BinaryRef="SetupHelper"
-                  ExeCommand="verify &quot;[LOOM_MODE]&quot; &quot;[LOOM_ACCOUNT]&quot; &quot;[LOOM_DOWNLOAD]&quot; &quot;[LOOM_LIBRARY]&quot; &quot;[LOOM_FOLDER_APPROVAL]&quot;"
+                  ExeCommand="verify &quot;[LOOM_MODE]&quot; &quot;[LOOM_ACCOUNT]&quot;"
                   Execute="deferred" Impersonate="no" Return="check" />
 
     <StandardDirectory Id="ProgramFiles64Folder">
@@ -154,8 +142,6 @@
             <RegistryValue Name="Account" Type="string" Value="[LOOM_ACCOUNT]" />
             <RegistryValue Name="User" Type="string" Value="[LOOM_USER]" />
             <RegistryValue Name="Domain" Type="string" Value="[LOOM_DOMAIN]" />
-            <RegistryValue Name="Download" Type="string" Value="[LOOM_DOWNLOAD]" />
-            <RegistryValue Name="Library" Type="string" Value="[LOOM_LIBRARY]" />
           </RegistryKey>
         </Component>
         <Component Id="LoomNewUser" Guid="*" Condition="LOOM_MODE = &quot;newuser&quot; AND NOT LOOM_SAVED_MODE">

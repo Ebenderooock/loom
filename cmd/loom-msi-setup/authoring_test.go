@@ -94,9 +94,16 @@ func TestInstallerDialogs(t *testing.T) {
 	if !strings.Contains(s, `Property="LOOM_PASSWORD" Password="yes"`) {
 		t.Fatal("password input is not masked")
 	}
-	for _, dialog := range []string{"LoomModeDlg", "LoomAccountDlg", "LoomDownloadDlg", "LoomLibraryDlg", "LoomMaintenanceDlg"} {
+	for _, dialog := range []string{"LoomModeDlg", "LoomAccountDlg", "LoomReadyDlg", "LoomMaintenanceDlg"} {
 		if !strings.Contains(s, `Dialog Id="`+dialog+`"`) {
 			t.Errorf("missing dialog %s", dialog)
 		}
+	}
+	if strings.Contains(s, "LOOM_DOWNLOAD") || strings.Contains(s, "LOOM_LIBRARY") ||
+		strings.Contains(s, "LOOM_FOLDER_APPROVAL") {
+		t.Fatal("installation must not require media folders before first-run setup")
+	}
+	if !strings.Contains(s, `Event="NewDialog" Value="LoomReadyDlg"`) {
+		t.Fatal("service-account selection must lead directly to installation")
 	}
 }

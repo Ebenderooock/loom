@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	_ "embed"
 	"fmt"
 	"runtime"
 	"syscall"
@@ -11,6 +12,9 @@ import (
 
 	"golang.org/x/sys/windows"
 )
+
+//go:embed tray-icon.png
+var trayIconPNG []byte
 
 var (
 	trayUser32       = windows.NewLazySystemDLL("user32.dll")
@@ -122,6 +126,16 @@ func hideOwnTrayConsole() {
 	}
 }
 
+func loadTrayIcon() (windows.Handle, error) {
+	icon, _, err := trayUser32.NewProc("CreateIconFromResourceEx").Call(
+		uintptr(unsafe.Pointer(&trayIconPNG[0])), uintptr(len(trayIconPNG)),
+		1, 0x00030000, 32, 32, 0)
+	if icon == 0 {
+		return 0, fmt.Errorf("load Loom tray icon: %w", err)
+	}
+	return windows.Handle(icon), nil
+}
+
 func runTrayWindow(ctx context.Context, className, baseURL, logDir string, finished <-chan struct{}, cancel context.CancelFunc) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
@@ -130,10 +144,11 @@ func runTrayWindow(ctx context.Context, className, baseURL, logDir string, finis
 	if instance == 0 {
 		return fmt.Errorf("load tray module: %w", err)
 	}
-	icon, _, err := trayUser32.NewProc("LoadIconW").Call(0, 32512)
-	if icon == 0 {
-		return fmt.Errorf("load tray icon: %w", err)
+	icon, err := loadTrayIcon()
+	if err != nil {
+		return err
 	}
+	defer trayUser32.NewProc("DestroyIcon").Call(uintptr(icon))
 	restart, _, err := trayUser32.NewProc("RegisterWindowMessageW").Call(uintptr(unsafe.Pointer(trayWide("TaskbarCreated"))))
 	if restart == 0 {
 		return fmt.Errorf("register Explorer restart notification: %w", err)
@@ -198,7 +213,7 @@ func runTrayWindow(ctx context.Context, className, baseURL, logDir string, finis
 		result, _, _ := trayDefWindow.Call(hwnd, uintptr(message), wparam, lparam)
 		return result
 	})
-	class := trayWindowClass{Procedure: procedure, Instance: windows.Handle(instance), ClassName: classPointer}
+	class := trayWindowClass{Procedure: procedure, Instance: windows.Handle(instance), Icon: icon, SmallIcon: icon, ClassName: classPointer}
 	class.Size = uint32(unsafe.Sizeof(class))
 	registered, _, err := trayUser32.NewProc("RegisterClassExW").Call(uintptr(unsafe.Pointer(&class)))
 	if registered == 0 {

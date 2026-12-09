@@ -76,23 +76,27 @@ func TestSelectedIdentityDescriptors(t *testing.T) {
 	}
 }
 
-func TestMediaLocationScope(t *testing.T) {
-	for _, folder := range []*windows.KNOWNFOLDERID{
-		windows.FOLDERID_Windows, windows.FOLDERID_ProgramFiles,
-		windows.FOLDERID_ProgramData, windows.FOLDERID_UserProfiles,
+func TestResolveBuiltInServiceIdentity(t *testing.T) {
+	for _, tc := range []struct {
+		options installOptions
+		kind    windows.WELL_KNOWN_SID_TYPE
+	}{
+		{installOptions{mode: "localservice", account: `NT AUTHORITY\LocalService`}, windows.WinLocalServiceSid},
+		{installOptions{mode: "localsystem", account: "LocalSystem"}, windows.WinLocalSystemSid},
 	} {
-		root, err := windows.KnownFolderPath(folder, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, path := range []string{root, filepath.Join(root, "LoomMedia")} {
-			if validateMediaLocations(installOptions{download: path, library: `C:\LoomLibrary`}) == nil {
-				t.Errorf("accepted protected media location %s", path)
+		t.Run(tc.options.mode, func(t *testing.T) {
+			value, err := resolveServiceSID(tc.options)
+			if err != nil {
+				t.Fatal(err)
 			}
-		}
-	}
-	if validateMediaLocations(installOptions{download: `C:\LoomMedia`, library: `C:\LoomMedia\Library`}) == nil {
-		t.Fatal("accepted overlapping media folders")
+			sid, err := windows.StringToSid(value)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !sid.IsWellKnown(tc.kind) {
+				t.Fatalf("wrong service principal: %s", value)
+			}
+		})
 	}
 }
 
