@@ -154,12 +154,12 @@
           <RegistryValue Root="HKLM" Key="Software\Loom\Installer" Name="CreatedUser" Type="string" Value="[LOOM_ACCOUNT]" KeyPath="yes" />
           <util:User Id="NewServiceUser" Name="[LOOM_USER]" Domain="." Password="[LOOM_PASSWORD]"
                      CreateUser="yes" FailIfExists="yes" UpdateIfExists="no"
-                     LogonAsService="yes" RemoveOnUninstall="no" PasswordNeverExpires="yes" />
+                     RemoveOnUninstall="no" PasswordNeverExpires="yes" />
         </Component>
         <Component Id="LoomExistingUser" Guid="*" Condition="LOOM_MODE = &quot;existinguser&quot; AND NOT LOOM_SAVED_MODE">
           <RegistryValue Root="HKLM" Key="Software\Loom\Installer" Name="ExistingUser" Type="string" Value="[LOOM_ACCOUNT]" KeyPath="yes" />
           <util:User Id="ExistingServiceUser" Name="[LOOM_USER]" Domain="[LOOM_DOMAIN]"
-                     CreateUser="no" UpdateIfExists="no" LogonAsService="yes" RemoveOnUninstall="no" />
+                     CreateUser="no" UpdateIfExists="no" RemoveOnUninstall="no" />
         </Component>
       </Directory>
     </StandardDirectory>

@@ -34,7 +34,16 @@ func resolveServiceSID(o installOptions) (string, error) {
 		// SCM's invariant account name is not the localized account-lookup name.
 		return "S-1-5-19", nil
 	}
-	sid, _, kind, err := windows.LookupSID("", o.account)
+	account := o.account
+	// LookupAccountName does not understand the SCM-style "." local domain.
+	if name, ok := strings.CutPrefix(account, `.\`); ok {
+		computer, err := windows.ComputerName()
+		if err != nil {
+			return "", err
+		}
+		account = computer + `\` + name
+	}
+	sid, _, kind, err := windows.LookupSID("", account)
 	if err != nil {
 		return "", fmt.Errorf("service account cannot be resolved: %w", err)
 	}
@@ -126,10 +135,10 @@ func verifyInstallation(o installOptions) error {
 	return nil
 }
 
-// WiX util.User creates a non-admin local account and grants service logon.
-// Only newly created accounts receive deny-interactive rights. Existing users'
-// passwords, flags, memberships and interactive rights are never changed here.
-func denyInteractiveLogon(sidString string) error {
+// WiX util.User creates a non-admin local account. The helper grants service
+// logon to real users; only newly created accounts receive deny-interactive
+// rights. Existing users' passwords, flags and memberships are never changed.
+func addAccountRights(sidString string, rights ...string) error {
 	sid, err := windows.StringToSid(sidString)
 	if err != nil {
 		return err
@@ -159,7 +168,7 @@ func denyInteractiveLogon(sidString string) error {
 		return fmt.Errorf("open account policy: %w", windows.Errno(code))
 	}
 	defer closePolicy.Call(uintptr(policy))
-	for _, name := range []string{"SeDenyInteractiveLogonRight", "SeDenyRemoteInteractiveLogonRight"} {
+	for _, name := range rights {
 		text, err := windows.UTF16FromString(name)
 		if err != nil {
 			return err
@@ -168,7 +177,7 @@ func denyInteractiveLogon(sidString string) error {
 		status, _, _ = add.Call(uintptr(policy), uintptr(unsafe.Pointer(sid)), uintptr(unsafe.Pointer(&right)), 1)
 		if status != 0 {
 			code, _, _ := toWin.Call(status)
-			return fmt.Errorf("deny interactive account logon: %w", windows.Errno(code))
+			return fmt.Errorf("grant %s: %w", name, windows.Errno(code))
 		}
 	}
 	return nil

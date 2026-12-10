@@ -5,6 +5,7 @@ package main
 import (
 	"errors"
 	"os"
+	"os/user"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -26,6 +27,10 @@ func TestManagedDescriptorPolicy(t *testing.T) {
 		{"everyone write", "O:SYG:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;WD)", true, false},
 		{"excess service access", "O:SYG:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;LS)", true, false},
 		{"deny ace", "O:SYG:SYD:P(D;OICI;FW;;;WD)(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)", true, false},
+		{"file with propagated duplicates", "O:SYG:SYD:AI(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1301bf;;;LS)(A;ID;FA;;;SY)(A;ID;FA;;;BA)(A;ID;0x1301bf;;;LS)", false, true},
+		{"file duplicates missing trustee", "O:SYG:SYD:AI(A;;FA;;;SY)(A;;FA;;;BA)(A;ID;FA;;;SY)(A;ID;FA;;;BA)", false, false},
+		{"file duplicates with everyone", "O:SYG:SYD:AI(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1301bf;;;LS)(A;ID;FA;;;WD)", false, false},
+		{"directory duplicates", "O:SYG:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;LS)(A;OICI;FA;;;SY)", true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			sd, err := windows.SecurityDescriptorFromString(tc.sddl)
@@ -298,5 +303,27 @@ func TestOpenRelativeNativeOptions(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join(parent, "file"))
 	if err != nil || string(b) != "preserve" {
 		t.Fatalf("reopening modified file: %q, %v", b, err)
+	}
+}
+
+func TestResolveLocalDotAccount(t *testing.T) {
+	current, err := user.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	computer, err := windows.ComputerName()
+	if err != nil {
+		t.Fatal(err)
+	}
+	domain, name, ok := strings.Cut(current.Username, `\`)
+	if !ok || !strings.EqualFold(domain, computer) {
+		t.Skip("current user is not a local account")
+	}
+	got, err := resolveServiceSID(installOptions{mode: "existinguser", account: `.\` + name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != current.Uid {
+		t.Fatalf("resolved %s, want %s", got, current.Uid)
 	}
 }

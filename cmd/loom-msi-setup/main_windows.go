@@ -5,6 +5,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -50,8 +51,14 @@ func main() {
 		}
 	} else if err == nil && o.mode != "tray" {
 		serviceSID, err = resolveServiceSID(o)
-		if err == nil && os.Args[1] == "initialize" && o.mode == "newuser" {
-			err = denyInteractiveLogon(serviceSID)
+		if err == nil && os.Args[1] == "initialize" {
+			switch o.mode {
+			case "newuser":
+				err = addAccountRights(serviceSID, "SeServiceLogonRight",
+					"SeDenyInteractiveLogonRight", "SeDenyRemoteInteractiveLogonRight")
+			case "existinguser":
+				err = addAccountRights(serviceSID, "SeServiceLogonRight")
+			}
 		}
 		var parent string
 		if err == nil {
@@ -218,9 +225,12 @@ func checkDescriptor(sd *windows.SECURITY_DESCRIPTOR, dir, allowServiceOwner boo
 	if _, privileged := expected[trustee]; !privileged {
 		expected[trustee] = serviceRights
 	}
-	if int(acl.AceCount) != len(expected) {
+	// Propagating the folder DACL can leave a file with both its explicit and
+	// identical inherited grants; duplicates add no access.
+	if int(acl.AceCount) != len(expected) && (dir || int(acl.AceCount) > 2*len(expected)) {
 		return errors.New("unexpected object DACL")
 	}
+	missing := maps.Clone(expected)
 	for i := uint32(0); i < uint32(acl.AceCount); i++ {
 		var ace *windows.ACCESS_ALLOWED_ACE
 		if err := windows.GetAce(acl, i, &ace); err != nil {
@@ -241,7 +251,10 @@ func checkDescriptor(sd *windows.SECURITY_DESCRIPTOR, dir, allowServiceOwner boo
 		if !ok || uint32(ace.Mask) != want {
 			return errors.New("unexpected object ACE trustee or permissions")
 		}
-		delete(expected, sid.String())
+		delete(missing, sid.String())
+	}
+	if len(missing) != 0 || (dir && int(acl.AceCount) != len(expected)) {
+		return errors.New("unexpected object DACL")
 	}
 	return nil
 }
