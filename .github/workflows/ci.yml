@@ -21,6 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       code: ${{ steps.filter.outputs.code }}
+      installer: ${{ steps.filter.outputs.installer }}
       go_matrix: ${{ steps.go_matrix.outputs.matrix }}
     steps:
       - uses: actions/checkout@v7
@@ -313,6 +314,47 @@ jobs:
           go build -o .\loom-test.exe ./cmd/loom
           if ($LASTEXITCODE -ne 0) { throw 'Go build failed' }
           & .\packaging\windows\smoke-test.ps1 -BinaryPath .\loom-test.exe
+
+  windows-msi:
+    name: Windows MSI authoring checks
+    needs: [changes]
+    if: needs.changes.outputs.installer == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.26.11"
+          cache: true
+      - name: Install pinned WiX
+        shell: pwsh
+        run: |
+          dotnet tool install wix --version 5.0.2 --tool-path "$env:RUNNER_TEMP\wix"
+          if ($LASTEXITCODE -ne 0) { throw 'WiX installation failed' }
+          foreach ($extension in @('WixToolset.UI.wixext/5.0.2', 'WixToolset.Util.wixext/5.0.2')) {
+            & "$env:RUNNER_TEMP\wix\wix.exe" extension add -g $extension
+            if ($LASTEXITCODE -ne 0) { throw "WiX extension installation failed: $extension" }
+          }
+          "$env:RUNNER_TEMP\wix" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - name: Validate helper and MSI authoring
+        shell: pwsh
+        run: |
+          & .\packaging\windows\test-msi-version.ps1
+          go test ./cmd/loom-msi-setup ./internal/kernel/config
+          if ($LASTEXITCODE -ne 0) { throw 'MSI setup helper tests failed' }
+          foreach ($arch in @('amd64', 'arm64')) {
+            $env:GOOS = 'windows'
+            $env:GOARCH = $arch
+            $fixture = Join-Path $env:RUNNER_TEMP "schema-fixture-$arch.exe"
+            go build -o $fixture ./cmd/loom-msi-setup
+            if ($LASTEXITCODE -ne 0) { throw "$arch fixture build failed" }
+            & .\packaging\windows\build-msi.ps1 -BinaryPath $fixture `
+              -Architecture $arch -ReleaseTag v0.0.0-pre.1 -MsiVersion 0.0.1 `
+              -OutputDirectory "$env:RUNNER_TEMP\msi-authoring-check"
+          }
 
   macos-updater:
     name: macOS updater boundary tests (unprivileged)

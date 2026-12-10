@@ -7,6 +7,9 @@ $ErrorActionPreference = 'Stop'
 $managedBin = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'Loom'
 $managedHelper = Join-Path $managedBin 'loom-updater.exe'
 $managedMarker = Join-Path $managedBin 'updater-managed'
+if (Get-ItemProperty -LiteralPath 'HKLM:\Software\Loom\Installer' -Name Managed -ErrorAction SilentlyContinue) {
+    throw 'Loom is managed by Windows Installer. Uninstall it using Windows Installer instead.'
+}
 if ((Test-Path -LiteralPath $managedMarker) -or (Get-Service -Name LoomUpdater -ErrorAction SilentlyContinue)) {
     if (-not (Test-Path -LiteralPath $managedHelper -PathType Leaf)) { throw 'Restore the matching helper before managed uninstall.' }
     & $managedHelper maintenance

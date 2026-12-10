@@ -27,6 +27,9 @@ $managedBin = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'Loom'
 $managedBase = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'Loom'
 $managedHelper = Join-Path $managedBin 'loom-updater.exe'
 $managedMarker = Join-Path $managedBin 'updater-managed'
+if (Get-ItemProperty -LiteralPath 'HKLM:\Software\Loom\Installer' -Name Managed -ErrorAction SilentlyContinue) {
+    throw 'Loom is managed by Windows Installer. Use the MSI for upgrades or uninstall it first.'
+}
 if ($UpdaterPath) {
     $UpdaterPath = (Resolve-Path -LiteralPath $UpdaterPath).ProviderPath
     $BinaryPath = (Resolve-Path -LiteralPath $BinaryPath).ProviderPath

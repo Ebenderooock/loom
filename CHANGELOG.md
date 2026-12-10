@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Add source packaging for unsigned x64 and ARM64 Windows MSI installers.
+  Existing ProgramData is never adopted on initial install; native Windows
+  acceptance remains required and automatic Windows updates remain disabled.
+- Offer a dedicated virtual service account, LocalService, advanced LocalSystem
+  or real-user accounts, and per-user Windows tray mode. Test installers leave
+  media-folder permissions unchanged; service-account access must be set manually.
 - Import Spotify playlist tracks into a music library using conservative
   MusicBrainz matching and encrypted Spotify credentials.
 - Import movies and series from an enabled Plex connection's watchlist, with
@@ -21,6 +27,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Close the Windows installer's successful Finish dialog and report retained
+  service data before changing the installation, rather than a generic setup failure.
+- Restore prerelease databases whose playlist credentials were recorded at
+  migration 109, preserving credentials and recovering skipped indexer statistics.
+  Record Windows service startup errors in its log before closing the log output.
+- Let Windows service MSIs install before media folders are configured, resolve
+  LocalService permissions using its well-known identity, and use the Loom
+  logo for the Windows notification icon.
 - Detect anime series automatically and split multi-cour shows (such as Solo
   Leveling) into release-style seasons using TMDB episode groups when TVDB is
   unavailable. Changing a series' type now rebuilds its seasons.
