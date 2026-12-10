@@ -33,7 +33,7 @@ func testService(t *testing.T) connect.Service {
 	if err := db.Migrate(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	return connect.NewService(db.DB())
+	return connect.NewService(db.DB(), db.Engine())
 }
 
 type topicEvent string

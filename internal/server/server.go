@@ -899,8 +899,7 @@ func (s *Server) newMux() http.Handler {
 
 		warningClient := newWarningClient(os.Getenv("LOOM_DOESTHEDOGDIE_API_KEY"))
 		r.Get("/api/v1/content-warnings/{mediaType}/{id}", s.contentWarnings(warningClient))
-		r.With(s.contentWarningsAdmin).Get("/api/v1/content-warning-settings", s.getContentWarningSettings(warningClient.key))
-		r.With(s.contentWarningsAdmin).Put("/api/v1/content-warning-settings", s.updateContentWarningSettings(warningClient.key))
+		r.Get("/api/v1/content-warnings/{mediaType}/{id}/topics/{topicID}/comments", s.contentWarningComments(warningClient))
 
 		if s.libStore != nil {
 			adminMW := func(next http.Handler) http.Handler { return next }

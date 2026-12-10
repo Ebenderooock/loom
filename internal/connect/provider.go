@@ -35,6 +35,8 @@ func ProviderFor(t ProviderType) (Provider, error) {
 		return &jellyfinProvider{}, nil
 	case ProviderTrakt:
 		return &traktProvider{}, nil
+	case ProviderDoesTheDogDie:
+		return &doesTheDogDieProvider{}, nil
 	default:
 		return nil, fmt.Errorf("unknown provider type: %s", t)
 	}

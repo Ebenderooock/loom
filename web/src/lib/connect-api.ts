@@ -5,7 +5,8 @@ import { apiFetch } from "@/lib/fetch";
 
 // ---------- Types ----------
 
-export type ProviderType = "plex" | "emby" | "jellyfin" | "trakt";
+export type ProviderType =
+  "plex" | "emby" | "jellyfin" | "trakt" | "doesthedogdie";
 
 export interface ProviderSettings {
   host?: string;
@@ -24,6 +25,7 @@ export interface ConnectConnection {
   provider: ProviderType;
   enabled: boolean;
   settings: ProviderSettings;
+  api_key_configured?: boolean;
   notify_on_import: boolean;
   created_at: string;
   updated_at: string;
@@ -237,6 +239,12 @@ export const PROVIDER_TYPES: {
     label: "Trakt",
     description: "Trakt.tv — sync watched, collections, and watchlists",
     fields: ["client_id", "client_secret"],
+  },
+  {
+    value: "doesthedogdie",
+    label: "DoesTheDogDie",
+    description: "DoesTheDogDie.com — content warnings for movies and series",
+    fields: ["api_key"],
   },
 ];
 

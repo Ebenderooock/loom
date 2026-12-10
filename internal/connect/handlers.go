@@ -54,6 +54,9 @@ func listConnections(svc Service) http.HandlerFunc {
 		if conns == nil {
 			conns = []*Connection{}
 		}
+		for i, conn := range conns {
+			conns[i] = redactConnection(conn)
+		}
 		writeJSON(w, http.StatusOK, conns)
 	}
 }
@@ -96,7 +99,7 @@ func createConnection(svc Service) http.HandlerFunc {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		writeJSON(w, http.StatusCreated, c)
+		writeJSON(w, http.StatusCreated, redactConnection(c))
 	}
 }
 
@@ -112,7 +115,7 @@ func getConnection(svc Service) http.HandlerFunc {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		writeJSON(w, http.StatusOK, conn)
+		writeJSON(w, http.StatusOK, redactConnection(conn))
 	}
 }
 
@@ -139,6 +142,7 @@ func updateConnection(svc Service) http.HandlerFunc {
 		if req.Name != nil {
 			existing.Name = *req.Name
 		}
+		oldProvider := existing.Provider
 		if req.Provider != nil {
 			existing.Provider = *req.Provider
 		}
@@ -146,6 +150,11 @@ func updateConnection(svc Service) http.HandlerFunc {
 			existing.Enabled = *req.Enabled
 		}
 		if req.Settings != nil {
+			if oldProvider == ProviderDoesTheDogDie &&
+				existing.Provider == ProviderDoesTheDogDie &&
+				req.Settings.APIKey == "" {
+				req.Settings.APIKey = existing.Settings.APIKey
+			}
 			existing.Settings = *req.Settings
 		}
 		if req.NotifyOnImport != nil {
@@ -156,8 +165,18 @@ func updateConnection(svc Service) http.HandlerFunc {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		writeJSON(w, http.StatusOK, existing)
+		writeJSON(w, http.StatusOK, redactConnection(existing))
 	}
+}
+
+func redactConnection(conn *Connection) *Connection {
+	if conn == nil || conn.Provider != ProviderDoesTheDogDie {
+		return conn
+	}
+	redacted := *conn
+	redacted.APIKeyConfigured = strings.TrimSpace(conn.Settings.APIKey) != ""
+	redacted.Settings.APIKey = ""
+	return &redacted
 }
 
 func deleteConnection(svc Service) http.HandlerFunc {

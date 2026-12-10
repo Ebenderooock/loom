@@ -7,10 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/ebenderooock/loom/internal/storage"
 )
 
 // Service defines the business logic for the connect module.
@@ -25,14 +28,33 @@ type Service interface {
 	NotifyAll(ctx context.Context, eventType string) error
 }
 
-// service implements Service backed by SQLite.
+// service implements Service backed by the application database.
 type service struct {
-	db *sql.DB
+	db     *sql.DB
+	engine storage.Engine
 }
 
 // NewService creates a new connect service.
-func NewService(db *sql.DB) Service {
-	return &service{db: db}
+func NewService(db *sql.DB, engine storage.Engine) Service {
+	return &service{db: db, engine: engine}
+}
+
+func (s *service) bind(query string) string {
+	if s.engine != storage.EnginePostgres {
+		return query
+	}
+	var result strings.Builder
+	result.Grow(len(query) + 8)
+	parameter := 1
+	for _, char := range query {
+		if char == '?' {
+			fmt.Fprintf(&result, "$%d", parameter)
+			parameter++
+		} else {
+			result.WriteRune(char)
+		}
+	}
+	return result.String()
 }
 
 func (s *service) ListConnections(ctx context.Context) ([]*Connection, error) {
@@ -56,9 +78,9 @@ func (s *service) ListConnections(ctx context.Context) ([]*Connection, error) {
 }
 
 func (s *service) GetConnection(ctx context.Context, id string) (*Connection, error) {
-	row := s.db.QueryRowContext(ctx, `
+	row := s.db.QueryRowContext(ctx, s.bind(`
 		SELECT id, name, provider, enabled, settings, notify_on_import, created_at, updated_at
-		FROM connections WHERE id = ?`, id)
+		FROM connections WHERE id = ?`), id)
 
 	c, err := scanConnectionRow(row)
 	if err != nil {
@@ -83,10 +105,10 @@ func (s *service) CreateConnection(ctx context.Context, c *Connection) error {
 		return fmt.Errorf("marshal settings: %w", err)
 	}
 
-	_, err = s.db.ExecContext(ctx, `
+	_, err = s.db.ExecContext(ctx, s.bind(`
 		INSERT INTO connections
 		(id, name, provider, enabled, settings, notify_on_import, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`),
 		c.ID, c.Name, string(c.Provider), c.Enabled, string(settingsJSON),
 		c.NotifyOnImport,
 		c.CreatedAt.Format(time.RFC3339), c.UpdatedAt.Format(time.RFC3339))
@@ -104,11 +126,11 @@ func (s *service) UpdateConnection(ctx context.Context, c *Connection) error {
 		return fmt.Errorf("marshal settings: %w", err)
 	}
 
-	result, err := s.db.ExecContext(ctx, `
+	result, err := s.db.ExecContext(ctx, s.bind(`
 		UPDATE connections
 		SET name = ?, provider = ?, enabled = ?, settings = ?,
 		    notify_on_import = ?, updated_at = ?
-		WHERE id = ?`,
+		WHERE id = ?`),
 		c.Name, string(c.Provider), c.Enabled, string(settingsJSON),
 		c.NotifyOnImport, c.UpdatedAt.Format(time.RFC3339), c.ID)
 	if err != nil {
@@ -122,7 +144,7 @@ func (s *service) UpdateConnection(ctx context.Context, c *Connection) error {
 }
 
 func (s *service) DeleteConnection(ctx context.Context, id string) error {
-	result, err := s.db.ExecContext(ctx, `DELETE FROM connections WHERE id = ?`, id)
+	result, err := s.db.ExecContext(ctx, s.bind(`DELETE FROM connections WHERE id = ?`), id)
 	if err != nil {
 		return fmt.Errorf("delete connection: %w", err)
 	}
