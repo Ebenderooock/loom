@@ -59,6 +59,9 @@
     <Property Id="LOOM_INSTALL_DIR_EXISTS" Secure="yes">
       <DirectorySearch Id="ExistingInstallDirectory" Path="[ProgramFiles64Folder]Loom" Depth="0" AssignToProperty="yes" />
     </Property>
+    <Property Id="LOOM_DATA_DIR_EXISTS" Secure="yes">
+      <DirectorySearch Id="ExistingDataDirectory" Path="[CommonAppDataFolder]Loom" Depth="0" AssignToProperty="yes" />
+    </Property>
     <Launch Condition="NOT LOOM_UPDATER_EXISTS AND NOT LOOM_CANDIDATE_MARKER"
             Message="The Loom updater candidate is unsupported. Remove it safely using its original installer first." />
     <Launch Condition="Installed OR WIX_UPGRADE_DETECTED OR (NOT LOOM_SERVICE_EXISTS AND NOT LOOM_INSTALL_DIR_EXISTS)"
@@ -83,14 +86,17 @@
     <SetProperty Id="LOOM_ACCOUNT" Action="AccountTray" Value="[LOOM_EMPTY]" Before="ClearUnusedPassword" Sequence="execute" Condition="LOOM_MODE = &quot;tray&quot;" />
     <SetProperty Id="LOOM_PASSWORD" Action="ClearUnusedPassword" Value="[LOOM_EMPTY]" Before="RejectOptions" Sequence="execute" Condition="LOOM_MODE &lt;&gt; &quot;newuser&quot; AND LOOM_MODE &lt;&gt; &quot;existinguser&quot;" />
     <CustomAction Id="RejectOptions" Error="Choose a supported mode. LocalSystem requires the privilege warning acknowledgement. Real users require a password on initial install. Account and mode changes require uninstall/reinstall with retained data backed up and set aside. Legacy MSIs cannot be adopted." />
+    <CustomAction Id="RejectExistingData" Error="Existing Loom data found at [CommonAppDataFolder]Loom. Service installation requires a fresh data folder. Back up and set aside the existing folder before retrying; do not delete it. Repair or upgrade the original MSI to retain its settings. Tray installation does not use this folder." />
     <InstallExecuteSequence>
       <!-- Override Util's overridable scheduler, not its credential handling.
            Never recreate/reset users or revoke rights on repair/upgrade/remove.
            Component conditions alone do not suppress a REINSTALL=ALL action. -->
       <Custom Action="override Wix4ConfigureUsers_$(UserActionSuffix)" Before="InstallFiles"
               Condition="NOT LOOM_SAVED_MODE AND NOT (REMOVE ~= &quot;ALL&quot;)" />
-      <Custom Action="RejectOptions" Before="InstallInitialize"
+      <Custom Action="RejectOptions" Before="RejectExistingData"
               Condition="(LOOM_MODE &lt;&gt; &quot;virtual&quot; AND LOOM_MODE &lt;&gt; &quot;localservice&quot; AND LOOM_MODE &lt;&gt; &quot;localsystem&quot; AND LOOM_MODE &lt;&gt; &quot;newuser&quot; AND LOOM_MODE &lt;&gt; &quot;existinguser&quot; AND LOOM_MODE &lt;&gt; &quot;tray&quot;) OR (LOOM_MODE = &quot;localsystem&quot; AND LOOM_SYSTEM_APPROVAL &lt;&gt; &quot;1&quot;) OR (NOT Installed AND NOT WIX_UPGRADE_DETECTED AND (LOOM_MODE = &quot;newuser&quot; OR LOOM_MODE = &quot;existinguser&quot;) AND NOT LOOM_PASSWORD) OR ((Installed OR WIX_UPGRADE_DETECTED) AND NOT LOOM_SAVED_MODE) OR (LOOM_SAVED_MODE AND (LOOM_MODE &lt;&gt; LOOM_SAVED_MODE OR LOOM_ACCOUNT &lt;&gt; LOOM_SAVED_ACCOUNT))" />
+      <Custom Action="RejectExistingData" Before="InstallInitialize"
+              Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED AND LOOM_MODE &lt;&gt; &quot;tray&quot; AND LOOM_DATA_DIR_EXISTS" />
       <Custom Action="PreflightNew" Before="PreflightExisting" Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED" />
       <Custom Action="PreflightExisting" Before="VerifyData" Condition="Installed OR WIX_UPGRADE_DETECTED" />
       <Custom Action="VerifyData" Before="StopServices" Condition="(Installed OR WIX_UPGRADE_DETECTED) AND LOOM_MODE &lt;&gt; &quot;tray&quot; AND NOT (REMOVE ~= &quot;ALL&quot;)" />

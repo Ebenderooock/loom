@@ -27,6 +27,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Close the Windows installer's successful Finish dialog and report retained
+  service data before changing the installation, rather than a generic setup failure.
+- Restore prerelease databases whose playlist credentials were recorded at
+  migration 109, preserving credentials and recovering skipped indexer statistics.
+  Record Windows service startup errors in its log before closing the log output.
 - Let Windows service MSIs install before media folders are configured, resolve
   LocalService permissions using its well-known identity, and use the Loom
   logo for the Windows notification icon.

@@ -16,6 +16,7 @@
       <DialogRef Id="MsiRMFilesInUse" />
       <DialogRef Id="ProgressDlg" />
       <DialogRef Id="CancelDlg" />
+      <Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return" Condition="1" Order="999" />
 
       <Dialog Id="LoomModeDlg" Width="370" Height="270" Title="Loom setup">
         <Control Id="Title" Type="Text" X="16" Y="15" Width="338" Height="24" Text="{\LoomHeading}How should Loom run?" />

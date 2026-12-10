@@ -40,6 +40,25 @@ installation ACLs protect the binary directory and grant only the selected
 service identity (plus SYSTEM and administrators) access to ProgramData.
 Tray mode does not create ProgramData or a service.
 
+If setup reports **Existing Loom data found**, preserve that folder. Stop any
+existing Loom service and use its original uninstaller first, then back up and
+set aside `%ProgramData%\Loom` before retrying a fresh test installation. The
+new service starts with fresh settings; the backup is not automatically imported.
+Use Repair or an upgrade of the original MSI when retaining its settings in place.
+Setup checks for retained data after account selection, before registering a
+service or copying binaries. This restriction does not block tray installation.
+
+When restoring a matching stopped-service backup, keep the original backup
+untouched, stop Loom, and restore the config and database into the installed
+layout before starting the service again. Retain any externally configured
+encryption keys separately. Do not copy a live SQLite database without its
+matching journal state or delete tables to work around migration errors.
+Older prerelease backups that recorded playlist credentials as migration 109
+are recovered automatically; credentials are preserved and missing indexer
+statistics tables are created. Startup errors are appended to the configured
+service log. If that log cannot be opened, run `loom serve --config` from the
+config directory in a console with the service stopped to see the error.
+
 ### MSI account choices
 
 | Choice | Identity and trade-off |

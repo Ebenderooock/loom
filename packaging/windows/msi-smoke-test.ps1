@@ -167,6 +167,22 @@ try {
     if ((Get-Content -LiteralPath $preexisting -Raw).Trim() -ne 'must not change') {
         throw 'Initial installation modified existing ProgramData.'
     }
+    $refusalLog = Get-ChildItem -LiteralPath $OutputDirectory -Filter 'msi-*.log' |
+        Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if (-not (Select-String -LiteralPath $refusalLog.FullName -SimpleMatch 'Existing Loom data found at')) {
+        throw 'Existing data did not produce an actionable installer error.'
+    }
+    if ((Get-Service Loom -ErrorAction SilentlyContinue) -or (Test-Path -LiteralPath $install)) {
+        throw 'Existing-data refusal occurred after installation changes.'
+    }
+    Invoke-Msi @('/i', "`"$first`"", '/qn', '/norestart', 'LOOM_MODE=tray')
+    if (Get-Service Loom -ErrorAction SilentlyContinue) {
+        throw 'Tray installation with retained service data created a service.'
+    }
+    Invoke-Msi @('/x', $products[0], '/qn', '/norestart')
+    if ((Get-Content -LiteralPath $preexisting -Raw).Trim() -ne 'must not change') {
+        throw 'Tray installation or removal modified retained service data.'
+    }
     Remove-Item -LiteralPath $base -Recurse -Force
     $initialVictim = Join-Path $env:RUNNER_TEMP ("loom-msi-initial-" + [Guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $initialVictim | Out-Null

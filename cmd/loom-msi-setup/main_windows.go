@@ -42,6 +42,12 @@ func main() {
 		if err == nil {
 			err = preflightInstall(parent, os.Args[1] == "preflight-new")
 		}
+		if err == nil && os.Args[1] == "preflight-new" && o.mode != "tray" {
+			parent, err = windows.KnownFolderPath(windows.FOLDERID_ProgramData, 0)
+			if err == nil {
+				err = preflightNewData(parent)
+			}
+		}
 	} else if err == nil && o.mode != "tray" {
 		serviceSID, err = resolveServiceSID(o)
 		if err == nil && os.Args[1] == "initialize" && o.mode == "newuser" {
@@ -339,6 +345,23 @@ func preflightInstall(parent string, initial bool) error {
 		return fmt.Errorf("installed executable: %w", err)
 	}
 	return nil
+}
+
+func preflightNewData(parent string) error {
+	handles, err := openParent(parent, false)
+	if err != nil {
+		return fmt.Errorf("inspect data parent: %w", err)
+	}
+	defer func() { closeHandles(handles) }()
+	root, err := openRelative(handles[len(handles)-1], "Loom", true, false, false, nil)
+	if errors.Is(err, windows.STATUS_OBJECT_NAME_NOT_FOUND) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("inspect existing data root: %w", err)
+	}
+	handles = append(handles, root)
+	return errors.New("existing Loom data found; back up and set aside the data folder before a fresh service installation")
 }
 
 // The only privileged writes use newly created objects held by handles. Verify

@@ -126,6 +126,31 @@ func TestInstallationAncestorDescriptorPolicy(t *testing.T) {
 	}
 }
 
+func TestPreflightNewDataIsReadOnly(t *testing.T) {
+	parent := t.TempDir()
+	root := filepath.Join(parent, "Loom")
+	if err := preflightNewData(parent); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(root); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("preflight created a data root or failed to inspect it: %v", err)
+	}
+	if err := os.Mkdir(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	sentinel := filepath.Join(root, "sentinel")
+	if err := os.WriteFile(sentinel, []byte("retained settings"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := preflightNewData(parent); err == nil || !strings.Contains(err.Error(), "back up and set aside") {
+		t.Fatalf("expected actionable retained-data refusal, got %v", err)
+	}
+	b, err := os.ReadFile(sentinel)
+	if err != nil || string(b) != "retained settings" {
+		t.Fatalf("preflight modified existing data: %q, %v", b, err)
+	}
+}
+
 func TestInitializeRefusesExistingData(t *testing.T) {
 	parent := t.TempDir()
 	root := filepath.Join(parent, "Loom")

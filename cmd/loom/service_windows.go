@@ -45,7 +45,23 @@ func cmdService(args []string) error {
 	})
 }
 
-func runServiceWorker(ctx context.Context, configPath, logPath string) error {
+func runServiceWorker(ctx context.Context, configPath, logPath string) (err error) {
+	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return fmt.Errorf("open service log: %w", err)
+	}
+	defer logFile.Close()
+	oldOut, oldErr := os.Stdout, os.Stderr
+	os.Stdout, os.Stderr = logFile, logFile
+	defer func() {
+		if err != nil {
+			if _, writeErr := fmt.Fprintf(logFile, "loom service: %v\n", err); writeErr != nil {
+				err = fmt.Errorf("%w; write service error log: %v", err, writeErr)
+			}
+		}
+		os.Stdout, os.Stderr = oldOut, oldErr
+	}()
+
 	// Unlike ordinary serve, fail on a missing/unreadable explicit config rather
 	// than silently starting with working-directory defaults.
 	if _, err := os.ReadFile(configPath); err != nil {
@@ -54,14 +70,6 @@ func runServiceWorker(ctx context.Context, configPath, logPath string) error {
 	if err := os.Chdir(filepath.Dir(configPath)); err != nil {
 		return fmt.Errorf("set service working directory: %w", err)
 	}
-	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
-	if err != nil {
-		return fmt.Errorf("open service log: %w", err)
-	}
-	defer logFile.Close()
-	oldOut, oldErr := os.Stdout, os.Stderr
-	os.Stdout, os.Stderr = logFile, logFile
-	defer func() { os.Stdout, os.Stderr = oldOut, oldErr }()
 
 	return cmdServe(ctx, []string{"--config", configPath})
 }

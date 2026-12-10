@@ -6,6 +6,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -80,5 +83,46 @@ func TestServiceReportsWorkerFailure(t *testing.T) {
 func TestServiceRejectsRelativePaths(t *testing.T) {
 	if err := cmdService([]string{"--config", "loom.yaml", "--log-file", "loom.log"}); err == nil {
 		t.Fatal("relative paths must be rejected before SCM access")
+	}
+
+}
+
+func TestServiceStartupErrorIsLogged(t *testing.T) {
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Chdir(cwd); err != nil {
+			t.Error(err)
+		}
+	})
+	for _, invalid := range []bool{false, true} {
+		t.Run(fmt.Sprint(invalid), func(t *testing.T) {
+			parent := t.TempDir()
+			t.Cleanup(func() {
+				if err := os.Chdir(cwd); err != nil {
+					t.Error(err)
+				}
+			})
+			configPath, logPath := filepath.Join(parent, "loom.yaml"), filepath.Join(parent, "loom.log")
+			want := "read service config"
+			if invalid {
+				want = "load config"
+				if err := os.WriteFile(configPath, []byte("http: ["), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := runServiceWorker(context.Background(), configPath, logPath); err == nil {
+				t.Fatal("invalid service configuration started")
+			}
+			b, err := os.ReadFile(logPath)
+			if err != nil || !strings.Contains(string(b), want) {
+				t.Fatalf("startup error missing from service log: %q, %v", b, err)
+			}
+			if err := os.Chdir(cwd); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }

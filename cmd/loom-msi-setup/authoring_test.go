@@ -106,4 +106,44 @@ func TestInstallerDialogs(t *testing.T) {
 	if !strings.Contains(s, `Event="NewDialog" Value="LoomReadyDlg"`) {
 		t.Fatal("service-account selection must lead directly to installation")
 	}
+	if !strings.Contains(s, `Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return" Condition="1"`) {
+		t.Fatal("successful installation must have an unconditional Finish close event")
+	}
+}
+
+func TestRetainedDataGuardDoesNotBlockTrayOrMaintenance(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", "packaging", "windows", "loom.wxs"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := xml.NewDecoder(strings.NewReader(string(b)))
+	found := false
+	for {
+		token, err := d.Token()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		start, ok := token.(xml.StartElement)
+		if !ok || start.Name.Local != "Custom" {
+			continue
+		}
+		a := map[string]string{}
+		for _, attr := range start.Attr {
+			a[attr.Name.Local] = attr.Value
+		}
+		if a["Action"] != "RejectExistingData" {
+			continue
+		}
+		found = true
+		if a["Before"] != "InstallInitialize" ||
+			a["Condition"] != `NOT Installed AND NOT WIX_UPGRADE_DETECTED AND LOOM_MODE <> "tray" AND LOOM_DATA_DIR_EXISTS` {
+			t.Fatal("retained-data guard must precede installation and only reject fresh service installs")
+		}
+	}
+	if !found {
+		t.Fatal("missing actionable retained-data guard")
+	}
 }
