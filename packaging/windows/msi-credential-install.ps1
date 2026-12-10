@@ -6,6 +6,8 @@ try {
     $data = [Console]::In.ReadLine() | ConvertFrom-Json
     $installer = New-Object -ComObject WindowsInstaller.Installer
     $installer.UILevel = 2
+    # The parent prints only scrubbed error excerpts and deletes this log.
+    if ($data.log) { $installer.EnableLog('voicewarmupx', $data.log, 0) }
     $properties = "ACTION=INSTALL REBOOT=ReallySuppress LOOM_MODE=$($data.mode) LOOM_DOMAIN=. LOOM_USER=$($data.user) LOOM_PASSWORD=`"$($data.password)`""
     $null = $installer.InstallProduct($data.path, $properties)
     exit 0

@@ -47,6 +47,78 @@ function Get-MsiProperty([string]$Path, [string]$Name) {
         }
     }
 }
+Add-Type -TypeDefinition @'
+using System;
+using System.IO;
+using System.Runtime.InteropServices;
+public static class LoomMsiBinary {
+    [DllImport("msi.dll", CharSet = CharSet.Unicode)] static extern uint MsiOpenDatabaseW(string path, IntPtr persist, out IntPtr db);
+    [DllImport("msi.dll", CharSet = CharSet.Unicode)] static extern uint MsiDatabaseOpenViewW(IntPtr db, string query, out IntPtr view);
+    [DllImport("msi.dll")] static extern uint MsiViewExecute(IntPtr view, IntPtr record);
+    [DllImport("msi.dll")] static extern uint MsiViewFetch(IntPtr view, out IntPtr record);
+    [DllImport("msi.dll")] static extern uint MsiRecordReadStream(IntPtr record, uint field, byte[] buffer, ref uint size);
+    [DllImport("msi.dll")] static extern uint MsiCloseHandle(IntPtr handle);
+    public static void Extract(string msi, string name, string destination) {
+        IntPtr db = IntPtr.Zero, view = IntPtr.Zero, record = IntPtr.Zero;
+        try {
+            Check(MsiOpenDatabaseW(msi, IntPtr.Zero, out db));
+            Check(MsiDatabaseOpenViewW(db, "SELECT `Data` FROM `Binary` WHERE `Name`='" + name + "'", out view));
+            Check(MsiViewExecute(view, IntPtr.Zero));
+            Check(MsiViewFetch(view, out record));
+            using (var output = File.Create(destination)) {
+                var buffer = new byte[65536];
+                while (true) {
+                    uint size = (uint)buffer.Length;
+                    Check(MsiRecordReadStream(record, 1, buffer, ref size));
+                    if (size == 0) { break; }
+                    output.Write(buffer, 0, (int)size);
+                }
+            }
+        } finally {
+            foreach (var h in new[] { record, view, db }) { if (h != IntPtr.Zero) { MsiCloseHandle(h); } }
+        }
+    }
+    static void Check(uint status) { if (status != 0) { throw new InvalidOperationException("MSI API error " + status); } }
+}
+'@
+# Custom-action stderr never reaches the MSI log. Rerun a failed read-only
+# preflight helper command directly so CI shows the actual refusal reason.
+function Show-HelperRefusal([string]$Log) {
+    if (-not (Test-Path -LiteralPath $Log)) { return }
+    $match = Select-String -LiteralPath $Log -Pattern 'Error 1722\..*command: (preflight-(?:new|existing) .+)$' | Select-Object -Last 1
+    if ($null -eq $match) { return }
+    $command = $match.Matches[0].Groups[1].Value.Trim()
+    $helper = Join-Path $OutputDirectory ("loom-msi-setup-" + [Guid]::NewGuid().ToString('N') + '.exe')
+    $stderr = "$helper.stderr"
+    try {
+        [LoomMsiBinary]::Extract((Resolve-Path -LiteralPath $first).ProviderPath, 'SetupHelper', $helper)
+        $process = Start-Process -FilePath $helper -ArgumentList $command -NoNewWindow -Wait -PassThru -RedirectStandardError $stderr
+        Write-Host ("Setup helper rerun '{0}' exited {1}: {2}" -f $command, $process.ExitCode, (Get-Content -LiteralPath $stderr -Raw))
+    } catch {
+        Write-Host "Setup helper diagnostic unavailable: $($_.Exception.Message)"
+    } finally {
+        Remove-Item -LiteralPath $helper, $stderr -Force -ErrorAction SilentlyContinue
+    }
+    foreach ($path in @($install, (Join-Path $install 'loom.exe'))) {
+        if (Test-Path -LiteralPath $path) { Write-Host ("{0}: {1}" -f $path, (Get-Acl -LiteralPath $path).Sddl) }
+    }
+}
+# Prints only error excerpts; never property dumps, command lines or any line
+# containing the secret, even though LOOM_PASSWORD is a hidden property.
+function Show-CredentialLogErrors([string]$Log, [string]$Secret) {
+    if (-not (Test-Path -LiteralPath $Log)) { Write-Host 'Real-user MSI log unavailable.'; return }
+    $lines = @(Get-Content -LiteralPath $Log)
+    $safe = {
+        param([string]$Line)
+        -not ($Line.Contains($Secret) -or $Line -match 'PASSWORD|Property\(|Command Line|CustomActionData|Wix4CreateUser|Wix4RemoveUser')
+    }
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        if ($lines[$i] -notmatch 'Return value 3|Error \d{4}|Note: 1: \d{4}|ErrorCode|failed') { continue }
+        for ($j = [Math]::Max(0, $i - 6); $j -le $i; $j++) {
+            if (& $safe $lines[$j]) { Write-Host $lines[$j] }
+        }
+    }
+}
 function Invoke-Msi([string[]]$Arguments, [bool]$ExpectSuccess = $true) {
     $log = Join-Path $OutputDirectory ("msi-" + [Guid]::NewGuid().ToString('N') + '.log')
     $Arguments += @('/L*v', "`"$log`"")
@@ -61,6 +133,7 @@ function Invoke-Msi([string[]]$Arguments, [bool]$ExpectSuccess = $true) {
         if (Test-Path -LiteralPath $log) {
             Select-String -LiteralPath $log -Pattern 'Return value 3' -Context 14, 2 | Out-String | Write-Host
         }
+        if ($ExpectSuccess) { Show-HelperRefusal $log }
         Get-WinEvent -FilterHashtable @{
             LogName = 'System'; ProviderName = 'Service Control Manager'
             StartTime = (Get-Date).AddMinutes(-10)
@@ -386,6 +459,7 @@ try {
         Set-Content -LiteralPath $existingUserMedia -Value 'existing user media sentinel'
         $existingUserMediaSD = (Get-Acl -LiteralPath $existingUserMedia).Sddl
         $process = $null
+        $credentialLog = Join-Path ([IO.Path]::GetTempPath()) ("loom-msi-" + [Guid]::NewGuid().ToString('N') + '.log')
         try {
             $start = New-Object System.Diagnostics.ProcessStartInfo
             $start.FileName = (Get-Process -Id $PID).Path
@@ -395,15 +469,20 @@ try {
             $start.RedirectStandardInput = $true
             $start.CreateNoWindow = $true
             $process = [Diagnostics.Process]::Start($start)
-            $inputData = @{ path = (Resolve-Path -LiteralPath $first).ProviderPath; mode = $mode; user = $user; password = $password } | ConvertTo-Json -Compress
+            $inputData = @{ path = (Resolve-Path -LiteralPath $first).ProviderPath; mode = $mode; user = $user; password = $password; log = $credentialLog } | ConvertTo-Json -Compress
             $process.StandardInput.WriteLine($inputData)
             $process.StandardInput.Close()
             if (-not $process.WaitForExit(180000)) {
                 $script:MsiTimedOut = $true
                 throw 'Real-user MSI exceeded three minutes; disposable runner teardown owns the transaction.'
             }
-            if ($process.ExitCode -ne 0) { throw 'Real-user MSI installation failed. Credentials omitted from diagnostics.' }
+            if ($process.ExitCode -ne 0) {
+                Show-CredentialLogErrors $credentialLog $password
+                Show-HelperRefusal $credentialLog
+                throw 'Real-user MSI installation failed. Credentials omitted from diagnostics.'
+            }
         } finally {
+            Remove-Item -LiteralPath $credentialLog -Force -ErrorAction SilentlyContinue
             if ($null -ne $process) { $process.Dispose() }
             $inputData = $null; $password = $null; $secure = $null
             [Array]::Clear($random, 0, $random.Length)
