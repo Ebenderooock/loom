@@ -36,14 +36,15 @@ log:
   format: json
 `, quote(configDir), quote(dataDir), quote(filepath.Join(dataDir, "loom.db")))
 	configPath := filepath.Join(configDir, "loom.yaml")
-	file, err := os.OpenFile(configPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if errors.Is(err, os.ErrExist) {
-		if _, err := os.ReadFile(configPath); err != nil {
+	file, err := os.OpenFile(configPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) // #nosec G304 -- fixed loom.yaml under the per-user tray config directory
+	switch {
+	case errors.Is(err, os.ErrExist):
+		if _, err := os.ReadFile(configPath); err != nil { // #nosec G304 -- same fixed per-user tray configuration path
 			return "", "", fmt.Errorf("read existing tray configuration: %w", err)
 		}
-	} else if err != nil {
+	case err != nil:
 		return "", "", fmt.Errorf("create tray configuration: %w", err)
-	} else {
+	default:
 		_, writeErr := file.WriteString(content)
 		closeErr := file.Close()
 		if err := errors.Join(writeErr, closeErr); err != nil {
@@ -58,9 +59,10 @@ func trayHTTPURL(addr, base string) (string, error) {
 	if err != nil || port == "" {
 		return "", fmt.Errorf("invalid tray HTTP listen address %q", addr)
 	}
-	if host == "" || host == "0.0.0.0" {
+	switch host {
+	case "", "0.0.0.0":
 		host = "127.0.0.1"
-	} else if host == "::" {
+	case "::":
 		host = "::1"
 	}
 	u := url.URL{Scheme: "http", Host: net.JoinHostPort(host, port), Path: strings.TrimRight(base, "/") + "/"}
